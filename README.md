@@ -99,7 +99,14 @@ Games, packets and the relay would not change. SPEC.md has the details.
 - [Naval Combat Operations](https://github.com/xenocide21/Naval-Combat-Operations):
   WWII naval battles for up to 4 players. It is the first official NetCart game.
 
+## License
+
+MIT (see [LICENSE](LICENSE)): the spec, driver, page module, relay, tools and
+the adapter source in `core/src/`. The exceptions are the patches to the
+mupen64plus-libretro-nx core and the built core in `dist/`, which stay under
+that core's GPL-2.0.
+
 ## Credits
 
 Designed by Xenocide21, written with Claude (AI). The N64 core is
-mupen64plus-libretro-nx, and its patches are under its own license (GPL-2.0).
+mupen64plus-libretro-nx.
