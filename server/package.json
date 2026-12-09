@@ -1,0 +1,7 @@
+{
+  "name": "netcart-relay",
+  "private": true,
+  "description": "Reference relay server for Orion NetCart",
+  "main": "relay-server.js",
+  "dependencies": { "ws": "^8" }
+}

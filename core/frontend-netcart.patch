@@ -1,0 +1,30 @@
+--- a/frontend.c	2026-12-08 09:58:37.000000000 -0800
++++ b/frontend.c	2026-12-08 19:02:28.887759551 -0800
+@@ -401,6 +401,27 @@
+   return 1;
+ }
+ 
++// Nintendo 64 Orion NetCart: a network adapter in the cartridge space (see
++// Orion's orion_net.c in mupen64plus-next and ORION-NETCART.md). Each console
++// emulates only itself; the page carries the game's packets through the
++// relay. The core sends with orion_net_tx (to Module.orionNet.send); the page
++// delivers packets with or_net_push and session changes with or_net_session.
++// Other cores never call or link these (weak references).
++EM_JS(void, orion_net_tx, (int dest, const uint8_t* data, int len), {
++  if (Module.orionNet && Module.orionNet.send) Module.orionNet.send(dest, HEAPU8.slice(data, data + len));
++});
++extern int orion_net_rx_push(int src, const uint8_t* data, int len) __attribute__((weak));
++extern void orion_net_session(int link, int node, uint32_t peers, int host, uint32_t rtt_ms) __attribute__((weak));
++extern void orion_net_set_addr(int node, uint32_t ipv4) __attribute__((weak));
++KEEP int or_net_present(void) { return orion_net_rx_push ? 1 : 0; }
++KEEP int or_net_push(int src, const uint8_t* data, int len) {
++  return orion_net_rx_push ? orion_net_rx_push(src, data, len) : -1;
++}
++KEEP void or_net_session(int link, int node, unsigned peers, int host, unsigned rtt_ms) {
++  if (orion_net_session) orion_net_session(link, node, peers, host, rtt_ms);
++}
++KEEP void or_net_addr(int node, unsigned ipv4) { if (orion_net_set_addr) orion_net_set_addr(node, ipv4); }
++
+ KEEP void or_run(void) {
+   retro_run();
+   mouse_dx = mouse_dy = 0;
