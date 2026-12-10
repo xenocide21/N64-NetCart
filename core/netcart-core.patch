@@ -1,21 +1,81 @@
-
---- a/Makefile.common	2026-12-07 16:53:31.000000000 -0800
-+++ b/Makefile.common	2026-12-08 19:02:17.549722641 -0800
-@@ -52,6 +52,7 @@
- 	$(CORE_DIR)/src/device/cart/eeprom.c \
- 	$(CORE_DIR)/src/device/cart/flashram.c \
- 	$(CORE_DIR)/src/device/cart/is_viewer.c \
-+	$(CORE_DIR)/src/device/cart/orion_net.c \
- 	$(CORE_DIR)/src/device/cart/sram.c \
- 	$(CORE_DIR)/src/device/controllers/game_controller.c \
- 	$(CORE_DIR)/src/device/controllers/vru_controller.c \
-
---- a/mupen64plus-core/src/device/cart/orion_net.c	1969-12-31 16:00:00.000000000 -0800
-+++ b/mupen64plus-core/src/device/cart/orion_net.c	2026-12-08 23:32:52.868091320 -0800
-@@ -0,0 +1,224 @@
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -391,6 +391,14 @@
+ 	$(VIDEODIR_GLIDEN64)/src/GLideNHQ/TxUtil.cpp \
+ 	$(VIDEODIR_GLIDEN64)/src/RSP_LoadMatrix.cpp
+ 
++# Orion NetCart network adapter (github.com/xenocide21/N64-NetCart). Optional:
++# build with HAVE_ORION_NETCART=1 to include it; without it the core is stock.
++ifeq ($(HAVE_ORION_NETCART), 1)
++SOURCES_C   += $(CORE_DIR)/src/device/cart/orion_net.c
++CFLAGS      += -DHAVE_ORION_NETCART
++CXXFLAGS    += -DHAVE_ORION_NETCART
++endif
++
+ ifeq ($(HAVE_THR_AL), 1)
+ CFLAGS      += -DHAVE_THR_AL
+ CXXFLAGS    += -DHAVE_THR_AL
+--- a/mupen64plus-core/src/device/device.h
++++ b/mupen64plus-core/src/device/device.h
+@@ -27,6 +27,9 @@
+ 
+ #include "cart/cart.h"
+ #include "cart/is_viewer.h"
++#ifdef HAVE_ORION_NETCART
++#include "cart/orion_net.h"
++#endif
+ #include "controllers/game_controller.h"
+ #include "controllers/paks/biopak.h"
+ #include "controllers/paks/mempak.h"
+@@ -80,6 +83,9 @@
+ #define MM_DOM2_ADDR2       UINT32_C(0x08000000)
+ 
+ #define MM_CART_ROM         UINT32_C(0x10000000) /* dom1 addr2 */
++#ifdef HAVE_ORION_NETCART
++#define MM_ORION_NET        UINT32_C(0x13fe0000) /* Orion NetCart */
++#endif
+ #define MM_IS_VIEWER        UINT32_C(0x13ff0000) /* IS-Viewer */
+ #define MM_PIF_MEM          UINT32_C(0x1fc00000)
+ #define MM_CART_DOM3        UINT32_C(0x1fd00000) /* dom2 addr2 */
+@@ -101,6 +107,9 @@
+     struct rdram rdram;
+     struct memory mem;
+     struct is_viewer is;
++#ifdef HAVE_ORION_NETCART
++    struct orion_net onet;
++#endif
+ 
+     struct game_controller controllers[GAME_CONTROLLERS_COUNT];
+     struct biopak biopaks[GAME_CONTROLLERS_COUNT];
+--- a/mupen64plus-core/src/device/device.c
++++ b/mupen64plus-core/src/device/device.c
+@@ -269,6 +269,9 @@
+         { A(MM_DD_ROM, 0x1ffffff), M64P_MEM_NOTHING, { NULL, RW(open_bus) }, { NULL, 0x1ffffff, 0 } },
+         { A(MM_DOM2_ADDR2, 0x1ffff), M64P_MEM_FLASHRAMSTAT, { &dev->cart, RW(cart_dom2) }, { NULL, 0x1ffff, 0} },
+         { A(MM_IS_VIEWER, 0xfff), M64P_MEM_NOTHING, { &dev->is, RW(is_viewer) }, { NULL, 0xfff, 0 } },
++#ifdef HAVE_ORION_NETCART
++        { A(MM_ORION_NET, 0xffff), M64P_MEM_NOTHING, { &dev->onet, RW(orion_net) }, { NULL, 0xffff, 0 } },
++#endif
+         { A(MM_CART_ROM, min(rom_size-1, 0xfbfffff)), M64P_MEM_ROM, { &dev->cart.cart_rom, RW(cart_rom) }, { NULL, rom_size-1, RETRO_MEMDESC_CONST } },
+         { A(MM_PIF_MEM, 0xffff), M64P_MEM_PIF, { &dev->pif, RW(pif_mem) }, { NULL, 0xffff, 0 } }
+     };
+@@ -358,6 +361,10 @@
+     poweron_cart(&dev->cart);
+ 
+     poweron_is_viewer(&dev->is);
++#ifdef HAVE_ORION_NETCART
++    dev->onet.rom = &dev->cart.cart_rom;    /* pass-through while locked */
++    poweron_orion_net(&dev->onet);
++#endif
+ 
+     /* poweron for controllers */
+     for(i = 0; i < GAME_CONTROLLERS_COUNT; ++i) {
+--- a/mupen64plus-core/src/device/cart/orion_net.c
++++ b/mupen64plus-core/src/device/cart/orion_net.c
+@@ -0,0 +1,230 @@
 +/*
 + * Orion NetCart device. Written for Orion (orion.frjoga.com).
-+ * Register map and behaviour: see ORION-NETCART.md.
++ * Register map and behaviour: see SPEC.md in github.com/xenocide21/N64-NetCart.
 + *
 + * All registers are 32-bit words. Buffers are byte arrays read and written
 + * as big-endian words, the N64's own byte order.
@@ -66,6 +126,12 @@
 +
 +/* The page talks to the one adapter in the console. */
 +static struct orion_net* g_net = NULL;
++
++/* Off until the page turns it on (or_net_enable), which it does only for a
++ * NetCart game. While off, the adapter can't be unlocked: the window is just
++ * the cartridge ROM, so the core behaves exactly like a stock core. */
++static int s_enabled = 0;
++void orion_net_enable(int on) { s_enabled = on ? 1 : 0; if (!s_enabled && g_net) g_net->unlocked = 0; }
 +
 +void poweron_orion_net(struct orion_net* net)
 +{
@@ -118,7 +184,7 @@
 +{
 +    struct orion_net* net = (struct orion_net*)opaque;
 +    const struct orion_net_packet* cur = net->rx_count ? &net->rx[net->rx_head] : NULL;
-+    if (!net->unlocked) {               /* locked: the cartridge answers */
++    if (!s_enabled || !net->unlocked) { /* off or locked: the cartridge answers */
 +        if (net->rom) read_cart_rom(net->rom, address, value); else *value = 0;
 +        return;
 +    }
@@ -162,7 +228,7 @@
 +    uint32_t off = address & ONET_MASK & ~UINT32_C(3);
 +
 +    /* the key register (ID): 'ONET' unlocks, 0 locks again */
-+    if (off == R_ID && mask == UINT32_C(0xffffffff)) {
++    if (s_enabled && off == R_ID && mask == UINT32_C(0xffffffff)) {
 +        if (value == ONET_ID) { net->unlocked = 1; return; }
 +        if (value == 0 && net->unlocked) { net->unlocked = 0; return; }
 +    }
@@ -237,10 +303,9 @@
 +{
 +    if (g_net && node >= 0 && node < ONET_MAX_NODES) g_net->addr[node] = ipv4;
 +}
-
---- a/mupen64plus-core/src/device/cart/orion_net.h	1969-12-31 16:00:00.000000000 -0800
-+++ b/mupen64plus-core/src/device/cart/orion_net.h	2026-12-08 23:32:52.866397807 -0800
-@@ -0,0 +1,71 @@
+--- a/mupen64plus-core/src/device/cart/orion_net.h
++++ b/mupen64plus-core/src/device/cart/orion_net.h
+@@ -0,0 +1,74 @@
 +/*
 + * Orion NetCart: a network adapter in the N64's cartridge address space.
 + * Written for Orion (orion.frjoga.com). See ORION-NETCART.md for the spec.
@@ -298,6 +363,9 @@
 +    void* rom;                         /* struct cart_rom*, for pass-through */
 +};
 +
++/* Page side: turn the adapter on or off (off by default; off = stock core). */
++void orion_net_enable(int on);
++
 +void poweron_orion_net(struct orion_net* net);
 +
 +void read_orion_net(void* opaque, uint32_t address, uint32_t* value);
@@ -312,86 +380,3 @@
 +extern void orion_net_tx(int dest, const uint8_t* data, int len);
 +
 +#endif
-
---- a/mupen64plus-core/src/device/device.c	2026-12-07 16:44:03.000000000 -0800
-+++ b/mupen64plus-core/src/device/device.c	2026-12-08 23:34:51.579035114 -0800
-@@ -269,6 +269,7 @@
-         { A(MM_DD_ROM, 0x1ffffff), M64P_MEM_NOTHING, { NULL, RW(open_bus) }, { NULL, 0x1ffffff, 0 } },
-         { A(MM_DOM2_ADDR2, 0x1ffff), M64P_MEM_FLASHRAMSTAT, { &dev->cart, RW(cart_dom2) }, { NULL, 0x1ffff, 0} },
-         { A(MM_IS_VIEWER, 0xfff), M64P_MEM_NOTHING, { &dev->is, RW(is_viewer) }, { NULL, 0xfff, 0 } },
-+        { A(MM_ORION_NET, 0xffff), M64P_MEM_NOTHING, { &dev->onet, RW(orion_net) }, { NULL, 0xffff, 0 } },
-         { A(MM_CART_ROM, min(rom_size-1, 0xfbfffff)), M64P_MEM_ROM, { &dev->cart.cart_rom, RW(cart_rom) }, { NULL, rom_size-1, RETRO_MEMDESC_CONST } },
-         { A(MM_PIF_MEM, 0xffff), M64P_MEM_PIF, { &dev->pif, RW(pif_mem) }, { NULL, 0xffff, 0 } }
-     };
-@@ -358,6 +359,8 @@
-     poweron_cart(&dev->cart);
- 
-     poweron_is_viewer(&dev->is);
-+    dev->onet.rom = &dev->cart.cart_rom;    /* pass-through while locked */
-+    poweron_orion_net(&dev->onet);
- 
-     /* poweron for controllers */
-     for(i = 0; i < GAME_CONTROLLERS_COUNT; ++i) {
-
---- a/mupen64plus-core/src/device/device.h	2026-12-07 16:44:03.000000000 -0800
-+++ b/mupen64plus-core/src/device/device.h	2026-12-08 19:02:17.547958506 -0800
-@@ -27,6 +27,7 @@
- 
- #include "cart/cart.h"
- #include "cart/is_viewer.h"
-+#include "cart/orion_net.h"
- #include "controllers/game_controller.h"
- #include "controllers/paks/biopak.h"
- #include "controllers/paks/mempak.h"
-@@ -80,6 +81,7 @@
- #define MM_DOM2_ADDR2       UINT32_C(0x08000000)
- 
- #define MM_CART_ROM         UINT32_C(0x10000000) /* dom1 addr2 */
-+#define MM_ORION_NET        UINT32_C(0x13fe0000) /* Orion NetCart */
- #define MM_IS_VIEWER        UINT32_C(0x13ff0000) /* IS-Viewer */
- #define MM_PIF_MEM          UINT32_C(0x1fc00000)
- #define MM_CART_DOM3        UINT32_C(0x1fd00000) /* dom2 addr2 */
-@@ -101,6 +103,7 @@
-     struct rdram rdram;
-     struct memory mem;
-     struct is_viewer is;
-+    struct orion_net onet;
- 
-     struct game_controller controllers[GAME_CONTROLLERS_COUNT];
-     struct biopak biopaks[GAME_CONTROLLERS_COUNT];
-
---- a/mupen64plus-core/src/main/main.c	2026-12-08 09:58:20.000000000 -0800
-+++ b/mupen64plus-core/src/main/main.c	2026-12-08 23:34:51.579035114 -0800
-@@ -826,6 +826,10 @@
-     if (i >= 100 && i < 132) return (unsigned)r4300_cp0_regs(&g_dev.r4300.cp0)[i - 100];
-     return 0;
- }
-+/* Debug: RSP DMEM+IMEM (8 KB, words in host order) and its registers. */
-+EMSCRIPTEN_KEEPALIVE void* orion_n64_spmem(void) { return g_dev.sp.mem; }
-+EMSCRIPTEN_KEEPALIVE unsigned orion_n64_sp_pc(void) { return g_dev.sp.regs2[SP_PC_REG]; }
-+EMSCRIPTEN_KEEPALIVE unsigned orion_n64_sp_status(void) { return g_dev.sp.regs[SP_STATUS_REG]; }
- void new_vi(void)
- {
- #if defined(PROFILE)
-
---- a/mupen64plus-rsp-cxd4/su.c	2026-12-08 11:02:55.000000000 -0800
-+++ b/mupen64plus-rsp-cxd4/su.c	2026-12-08 20:01:29.623886177 -0800
-@@ -2016,8 +2016,17 @@
- {
-     register u32 PC;
- 
-+    /* Orion: for libdragon ROMs the busy-wait heuristic is off, so a microcode that polls a
-+     * register (waiting on the CPU or the RDP) would never give control back. Run it in slices
-+     * instead: after a budget of instructions, return without halting; rsp_core schedules the
-+     * next slice after the CPU has had its turn, like the two running side by side. */
-+    extern int orion_rsp_timeslice;
-+    unsigned int orion_budget = orion_rsp_timeslice ? 100000u : 0xffffffffu;
-+
-     PC = FIT_IMEM(GET_RCP_REG(SP_PC_REG));
-     for (;;) {
-+        if (--orion_budget == 0)
-+            goto RSP_halted_CPU_exit_point;   /* not halted: SP_STATUS is left running */
-         inst_word = *(pi32)(IMEM + FIT_IMEM(PC));
- #ifdef EMULATE_STATIC_PC
-         PC = (PC + 0x004);
-Binary files pristine/mupen64plus-libretro-nx/mupen64plus_next_libretro_emscripten.wasm and /home/claude/orion/n64core/mupen64plus-libretro-nx/mupen64plus_next_libretro_emscripten.wasm differ

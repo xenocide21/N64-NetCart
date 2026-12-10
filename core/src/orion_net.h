@@ -55,6 +55,9 @@ struct orion_net
     void* rom;                         /* struct cart_rom*, for pass-through */
 };
 
+/* Page side: turn the adapter on or off (off by default; off = stock core). */
+void orion_net_enable(int on);
+
 void poweron_orion_net(struct orion_net* net);
 
 void read_orion_net(void* opaque, uint32_t address, uint32_t* value);

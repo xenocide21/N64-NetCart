@@ -42,7 +42,7 @@ different simulated internet connection (Seattle, Dallas, New York, London).*
 | Folder | What it is |
 |---|---|
 | [`SPEC.md`](SPEC.md) | The full specification: register map, locking, ROM tag, page API, relay protocol, hardware notes, testing |
-| `core/` | The adapter for the mupen64plus-libretro-nx core (`src/orion_net.c`), as a patch for the core and for Orion's frontend |
+| `core/` | The adapter for the mupen64plus-libretro-nx core (`src/orion_net.c`) as an optional add-on, with patches for the core and Orion's frontend, plus a separate RSP fix for libdragon 3D games |
 | `dist/` | The built core (`n64.js`, `n64.wasm`), ready to drop into the site |
 | `driver/` | The game side: a libdragon driver (`netcart.c`/`netcart.h`) and the build script that tags a ROM as a NetCart game |
 | `web/` | `orion-netcart.js`: connects the core to the relay, makes invite links, reconnects |
@@ -73,10 +73,19 @@ branch `preview`). SPEC.md section 6 explains the bugs.
 
 ## For the site
 
-1. **Core:** apply `core/mupen64plus-netcart.patch` to the N64 core and
-   `core/frontend-netcart.patch` to `frontend.c`, or use the build in `dist/`.
-2. **Page:** load `web/orion-netcart.js` on the player page and hook it in as
-   SPEC.md section 4 describes. That means attaching it to the core, ticking
+1. **Core:** NetCart is an add-on that stays out of the way.
+   - Apply `core/netcart-core.patch` to the N64 core, then build with
+     `HAVE_ORION_NETCART=1`. Without that flag, the core is untouched.
+   - Apply `core/netcart-frontend.patch` to `frontend.c`.
+   - Separately, apply `core/libdragon-rsp-timeslice.patch`. It's a fix every
+     libdragon 3D game needs, not part of NetCart.
+   - Or skip all that and use the build in `dist/`.
+
+   Even when built in, the adapter is **off** until the page turns it on, so
+   every other game runs exactly as on a stock core.
+2. **Page:** load `web/orion-netcart.js` on the player page. For NetCart games
+   only (`OrionNetCart.isNetCartRom(rom)`), hook it in as SPEC.md section 4
+   describes. That means attaching it to the core, ticking
    it every frame, and adding the Invite button and the `?net=CODE` join.
 3. **Server:** route `/net/<romId>/<code>` WebSockets to the relay. Either port
    `server/relay-room.js` into your backend, or run `server/relay-server.js`.

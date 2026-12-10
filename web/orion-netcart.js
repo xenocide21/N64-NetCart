@@ -41,11 +41,34 @@
     }
 
     // ---- core ----------------------------------------------------------
+    // Turns the core's adapter on (it is off by default, so the core acts like
+    // a stock core) and connects it to this module. Call it only for NetCart
+    // games: ones whose ROM contains "ORION-NETCART:".
     attach(Module) {
       this.M = Module;
+      if (Module._or_net_enable) Module._or_net_enable(1);
       Module.orionNet = { send: (dest, bytes) => this.sendPacket(dest, bytes) };
       if (Module._malloc) this.scratch = Module._malloc(MTU + 16);
       this.pushSession();
+    }
+
+    // Turn the adapter off again (the core goes back to behaving like stock).
+    detach() {
+      this.disconnect();
+      if (this.M && this.M._or_net_enable) this.M._or_net_enable(0);
+      if (this.M) delete this.M.orionNet;
+      this.M = null;
+    }
+
+    // True if a ROM image (Uint8Array) is a NetCart game.
+    static isNetCartRom(rom) {
+      const tag = [79, 82, 73, 79, 78, 45, 78, 69, 84, 67, 65, 82, 84, 58];   // "ORION-NETCART:"
+      for (let i = Math.max(0, rom.length - 4096); i <= rom.length - tag.length; i++) {
+        let k = 0;
+        while (k < tag.length && rom[i + k] === tag[k]) k++;
+        if (k === tag.length) return true;
+      }
+      return false;
     }
 
     present() { return !!(this.M && this.M._or_net_present && this.M._or_net_present()); }

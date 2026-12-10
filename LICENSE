@@ -25,8 +25,9 @@ Exceptions: the files below change or are built from mupen64plus-libretro-nx,
 which is licensed under the GNU General Public License, version 2. They are
 distributed under that license, not the MIT license above:
 
-  core/mupen64plus-netcart.patch   (changes to the mupen64plus core)
-  core/frontend-netcart.patch      (changes to Orion's frontend for that core)
+  core/netcart-core.patch           (changes to the mupen64plus core)
+  core/libdragon-rsp-timeslice.patch (changes to the mupen64plus core)
+  core/netcart-frontend.patch       (changes to Orion's frontend for that core)
   dist/n64.js, dist/n64.wasm       (the built core)
 
 core/src/orion_net.c and orion_net.h are MIT-licensed; they can be compiled

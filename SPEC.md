@@ -33,9 +33,10 @@ The design follows a real online console, not netplay:
 | In this repo | Goes to | What it is |
 |---|---|---|
 | `core/src/orion_net.c`, `orion_net.h` | `mupen64plus-core/src/device/cart/` | The adapter device |
-| `core/mupen64plus-netcart.patch` | the mupen64plus-libretro-nx core | All core changes: the device files, mapping it in `device.c`/`device.h`, `Makefile.common`, RSP time slices in `mupen64plus-rsp-cxd4/su.c` (section 6), debug exports in `main/main.c` |
-| `core/frontend-netcart.patch` | Orion's `retro-src/frontend.c` | `or_net_*` exports and `Module.orionNet` |
-| `dist/n64.js`, `dist/n64.wasm` | the site's cores folder | The built core, ready to drop in |
+| `core/netcart-core.patch` | the mupen64plus-libretro-nx core | The adapter as an add-on, built only with `HAVE_ORION_NETCART=1` (section 3) |
+| `core/netcart-frontend.patch` | Orion's `retro-src/frontend.c` | `or_net_*` exports and `Module.orionNet` |
+| `core/libdragon-rsp-timeslice.patch` | the core's RSP (`su.c`) | Separate fix for libdragon 3D games (section 6), not part of NetCart |
+| `dist/n64.js`, `dist/n64.wasm` | the site's cores folder | The built core with all three patches, ready to drop in (NetCart off until the page turns it on) |
 | `driver/netcart.c`, `netcart.h` | a libdragon game | The game-side driver |
 | `driver/netcart_tag.py` | a game's build | Marks a ROM as a NetCart game (section 2) |
 | `web/orion-netcart.js` | site static JS | Page side: WebSocket, invite link, packets to and from the core |
@@ -138,12 +139,29 @@ Games, packets and the relay would not change.
 
 ## 3. Core changes (mupen64plus-next)
 
-- `device.h`: `#include "cart/orion_net.h"`, `#define MM_ORION_NET 0x13fe0000`,
-  and a `struct orion_net onet;` field in `struct device`.
-- `device.c`: map `{ A(MM_ORION_NET, 0xffff), M64P_MEM_NOTHING, { &dev->onet, RW(orion_net) } }`
-  after the IS-Viewer entry. In `poweron_device`, set `dev->onet.rom = &dev->cart.cart_rom;`
-  (the pass-through target while locked), then call `poweron_orion_net(&dev->onet)`.
-- `Makefile.common`: add `orion_net.c`.
+NetCart is an **add-on**: it is switched off twice over, so a core with it
+behaves exactly like a stock core until a NetCart game runs.
+
+- **At build time**, nothing changes unless you build with `HAVE_ORION_NETCART=1`
+  (for example `emmake make platform=emscripten ... HAVE_ORION_NETCART=1`).
+  Without it, `orion_net.c` isn't compiled and every hook below is `#ifdef`'d
+  out.
+- **At run time**, the adapter starts **off**. The page turns it on with
+  `_or_net_enable(1)` (done by `orion-netcart.js`'s `attach()`), and should do
+  that only for ROMs that contain `ORION-NETCART:`. While off, the adapter can't
+  be unlocked, and its window is just the cartridge ROM. Even when on, it stays
+  locked until the game writes the key (section 2).
+
+The patches (`core/`), against mupen64plus-libretro-nx as used by Orion:
+
+| Patch | Touches | What it does |
+|---|---|---|
+| `netcart-core.patch` | `Makefile.common` | Compiles `orion_net.c` and defines `HAVE_ORION_NETCART`, only when built with `HAVE_ORION_NETCART=1` |
+| | `device.h` | Includes `cart/orion_net.h`, defines `MM_ORION_NET 0x13fe0000`, adds `struct orion_net onet;` to `struct device` (all `#ifdef`'d) |
+| | `device.c` | One memory-map entry after the IS-Viewer: `{ A(MM_ORION_NET, 0xffff), M64P_MEM_NOTHING, { &dev->onet, RW(orion_net) } }`. In `poweron_device`: `dev->onet.rom = &dev->cart.cart_rom;` (pass-through target) then `poweron_orion_net(&dev->onet)` (all `#ifdef`'d) |
+| | `cart/orion_net.c`, `.h` (new) | The adapter |
+| `netcart-frontend.patch` | Orion's `retro-src/frontend.c` | The `EM_JS` hook `orion_net_tx` and the `or_net_*` exports (section 4). They use weak symbols, so cores built without NetCart still link and `_or_net_present()` returns 0 |
+| `libdragon-rsp-timeslice.patch` | `mupen64plus-rsp-cxd4/su.c` | **Not NetCart:** a fix for libdragon 3D games (section 6). Apply it whether or not you use NetCart |
 
 The adapter is not part of save states, on purpose. The network is outside the
 console.
@@ -157,7 +175,8 @@ It exports these to JavaScript (`KEEP`, so they show up as `Module._or_net_*`):
 
 | Function | Use |
 |---|---|
-| `_or_net_present()` | 1 when the core has the adapter |
+| `_or_net_present()` | 1 when the core was built with the adapter |
+| `_or_net_enable(on)` | Turn the adapter on (1) or off (0, the default: the core acts like stock) |
 | `_or_net_push(src, ptr, len)` | Hand one received packet to the console. Copy it into wasm memory first |
 | `_or_net_session(link, node, peers, host, rtt_ms)` | Session state. Use `link` = 0 when disconnected |
 | `_or_net_addr(node, ipv4)` | Address of each node |
@@ -166,7 +185,8 @@ It exports these to JavaScript (`KEEP`, so they show up as `Module._or_net_*`):
 
 ```js
 const net = new OrionNetCart({ romId: "naval-combat-operations", base: "", onStatus });
-net.attach(Module);                 // right after the core module is created
+if (OrionNetCart.isNetCartRom(romBytes))   // only NetCart games
+  net.attach(Module);               // turns the adapter on; net.detach() turns it off
 // host:   net.connect("new");  ->  onStatus gives { invite: "https://.../play?net=DSWETT" }
 // guest:  net.connect(new URLSearchParams(location.search).get("net"));
 // every frame, in the same loop that calls _or_run():
@@ -183,8 +203,9 @@ boots the same ROM and joins the room.
 
 1. **Load the module:** add `<script src="/static/js/orion-netcart.js">` next to
    `serial.js`.
-2. **Attach after `createCore()`:**
-   `if (M._or_net_present && M._or_net_present()) netcart.attach(M);`
+2. **Attach after `createCore()`, for NetCart games only:**
+   `if (M._or_net_present && M._or_net_present() && OrionNetCart.isNetCartRom(romBytes)) netcart.attach(M);`
+   For every other game, don't attach: the adapter stays off.
 3. **Tick every frame:** in the frame loop, next to `M._or_run()` (line ~281),
    call `netcart.tick(performance.now())`.
 4. **Invite button:** a game uses NetCart if its ROM contains `ORION-NETCART:`,

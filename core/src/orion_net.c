@@ -52,6 +52,12 @@
 /* The page talks to the one adapter in the console. */
 static struct orion_net* g_net = NULL;
 
+/* Off until the page turns it on (or_net_enable), which it does only for a
+ * NetCart game. While off, the adapter can't be unlocked: the window is just
+ * the cartridge ROM, so the core behaves exactly like a stock core. */
+static int s_enabled = 0;
+void orion_net_enable(int on) { s_enabled = on ? 1 : 0; if (!s_enabled && g_net) g_net->unlocked = 0; }
+
 void poweron_orion_net(struct orion_net* net)
 {
     /* keep the session (the page set it); clear traffic */
@@ -103,7 +109,7 @@ void read_orion_net(void* opaque, uint32_t address, uint32_t* value)
 {
     struct orion_net* net = (struct orion_net*)opaque;
     const struct orion_net_packet* cur = net->rx_count ? &net->rx[net->rx_head] : NULL;
-    if (!net->unlocked) {               /* locked: the cartridge answers */
+    if (!s_enabled || !net->unlocked) { /* off or locked: the cartridge answers */
         if (net->rom) read_cart_rom(net->rom, address, value); else *value = 0;
         return;
     }
@@ -147,7 +153,7 @@ void write_orion_net(void* opaque, uint32_t address, uint32_t value, uint32_t ma
     uint32_t off = address & ONET_MASK & ~UINT32_C(3);
 
     /* the key register (ID): 'ONET' unlocks, 0 locks again */
-    if (off == R_ID && mask == UINT32_C(0xffffffff)) {
+    if (s_enabled && off == R_ID && mask == UINT32_C(0xffffffff)) {
         if (value == ONET_ID) { net->unlocked = 1; return; }
         if (value == 0 && net->unlocked) { net->unlocked = 0; return; }
     }
