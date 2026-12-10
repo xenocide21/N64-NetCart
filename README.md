@@ -1,58 +1,103 @@
 # NetCart
 
-NetCart is a planned cartridge pass-through adapter that links up to four
-Nintendo 64 consoles over its own Wi-Fi, with no PC, router or internet. The
-console sees a small register window on the cartridge bus; the adapter runs
-the lobby and carries the game's packets.
+NetCart is a planned cartridge adapter that links up to four Nintendo 64
+consoles over its own Wi-Fi, with no PC, router or internet. It plugs into the
+console's cartridge slot and the game plugs into its top. The game talks to it
+through a small register window on the cartridge bus; NetCart runs the lobby
+and carries the game's packets.
 
-The design is set out in the **NetCart hardware specification, rev 0**
-(approved 10 Dec 2026): an iCE40UP5K FPGA on the bus and an ESP32-S3 for the
-network, a register window at PI address `0x1FE00000`, a host-run Wi-Fi lobby
-and a small UDP protocol. No hardware has been built yet.
+The design is the **NetCart hardware specification rev 0**, approved on
+10 Dec 2026: an iCE40UP5K FPGA on the bus, an ESP32-S3 for the network, a
+register window at PI address `0x1FE00000` and a host-run Wi-Fi lobby. The
+parts that games and emulators build against are in [SPEC.md](SPEC.md).
 
-This repository holds what can be built and tested today:
-
-| Folder | What it is |
-|---|---|
-| `driver/` | The game-side libdragon driver for the rev 0 registers (`netcart.c`, `netcart.h`) and the ROM tag tool. Copy it into a game |
-| `reference-emulator/` | The NetCart bus side (the FPGA's registers, slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/netcart_dev.c` and `netcart-reference-core.patch`, built with `HAVE_NETCART_REF=1` |
-| `emu/` | The network side (the ESP32-S3 firmware) in JavaScript, `netcart-esp32.js`, and `air.js`, a simulated Wi-Fi room for tests |
-| `tools/` | Tests: `test-netcart.js` (4 consoles from the menus into a battle), `test-netcart-leave.js` (leave, rejoin, host closes), `test-menus.js` (one console's menus) |
-| `legacy/spec3/` | The earlier RDRAM-mailbox design for the Orion web emulator, kept for reference. It cannot exist as hardware |
+**Status:** no hardware has been built yet. Everything here runs today in the
+reference emulator, and [Naval Combat Operations](https://github.com/xenocide21/Naval-Combat-Operations)
+(alpha 0.10) is the first game to use it.
 
 ![Four consoles in one NetCart lobby](docs/lobby-4-consoles.png)
 
-## How a game uses it
+## What's in this repository
 
-1. Call `net_set_game(id, version)` once, then `net_present()`. It unlocks the
-   adapter and checks its ID; without a NetCart it returns false.
-2. Host or join: `net_command(NC_HOST, 4, 0)`, or `NC_SCAN`, then
-   `net_lobby()` to list lobbies and `NC_JOIN` to join one. Poll
-   `net_command_result()` until it is no longer `NET_RUNNING`.
-3. In the lobby, `net_player()` gives the roster and `net_ready_mask()` who is
-   ready; guests send `NC_READY`, the host sends `NC_START`.
-4. Once `net_state()` is `NS_GAME`, the game sends its own packets with
-   `net_send()` and reads them with `net_recv()`.
+| Folder | What it is |
+|---|---|
+| [`SPEC.md`](SPEC.md) | Bus interface, register map, commands, INFO records and the multiplayer protocol |
+| `driver/` | The game-side libdragon driver (`netcart.c`, `netcart.h`), and `netcart_tag.py`, which tags a ROM as a NetCart game |
+| `reference-emulator/` | The NetCart bus side (the FPGA's registers, packet slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/`, a patch, and a ready-built web core in `dist/` |
+| `emu/` | The network side (the ESP32-S3 firmware) in JavaScript (`netcart-esp32.js`), and `air.js`, a simulated Wi-Fi room for tests |
+| `tools/` | Tests, and `naval_net.z64`, the Naval Combat Operations test ROM they use |
+| `docs/` | Screenshots from the tests |
+| `legacy/spec3/` | The earlier design for the Orion web emulator, which read the game's RAM. It cannot exist as hardware and is kept only for reference |
 
-Naval Combat Operations (alpha 0.10) is the first game to use it.
+## Using NetCart in a game
 
-## Running the reference emulator
+Copy `driver/netcart.c` and `netcart.h` into a libdragon game.
 
-1. Apply `reference-emulator/netcart-reference-core.patch` to
-   mupen64plus-libretro-nx (tested on the Orion build, 8623e490a8) and build
-   with `HAVE_NETCART_REF=1` added to the usual make line. Without the flag the
-   core is unchanged.
-2. The core exports `nc_enable` (plug the cart in), `nc_events`, `nc_get`,
-   `nc_set`, `nc_tx_take`, `nc_rx_put`, `nc_rx_clear`, `nc_info_write` and
-   `nc_param_read`: the SPI link between the FPGA and the ESP32.
-3. `emu/netcart-esp32.js` drives those exports. Give it a medium: `air.js` for
-   tests in one process, or a UDP or WebRTC medium between machines (to be
-   written).
-4. `node tools/test-netcart.js <n64.js> <rom> <outdir>` runs four consoles
-   through the menus into one battle and writes screenshots.
+1. **Detect:** call `net_set_game(game_id, version)` once, then
+   `net_present()`. It unlocks NetCart and checks its ID; with no NetCart
+   plugged in it returns false and the game plays offline.
+2. **Host or join:**
+   - Host: `net_command(NC_HOST, 4, 0)`.
+   - Join: `net_command(NC_SCAN, 1500, 0)`, list lobbies with
+     `net_lobby_count()` and `net_lobby()`, then `net_command(NC_JOIN, i, 0)`.
+   - Commands run in the background: poll `net_command_result()` until it is
+     no longer `NET_RUNNING`, then check for `NET_OK`.
+3. **Lobby:** `net_player()` gives each seat's name and `net_ready_mask()`
+   who is ready. Guests send `NC_READY`; the host sends `NC_START` once
+   everyone is ready.
+4. **Play:** once `net_state()` is `NS_GAME`, send packets with `net_send()`
+   (one seat, or `NET_BROADCAST`) and read them with `net_recv()`. Packets
+   are up to 1400 bytes and may be dropped, like UDP.
+5. **Errors:** `net_error()` reports a lost link; show
+   `net_error_text(code)` and call `net_clear_error()`.
 
-How Orion implements NetCart is up to Orion. The registers in the
-specification are the contract.
+Add `driver/netcart_tag.py` to the build so emulator front ends can see the
+ROM supports NetCart (it appends `ORION-NETCART:4:<TITLE>`).
+
+## The reference emulator
+
+The reference emulator models the hardware the way it is split in the real
+device:
+
+- **Bus side, in the emulator core** (`reference-emulator/src/netcart_dev.c`):
+  the registers, 4 TX and 4 RX packet slots, the INFO and PARAM windows, the
+  unlock key, open-bus behaviour while locked, and PI DMA.
+- **Network side, in JavaScript** (`emu/netcart-esp32.js`): lobby, scanning,
+  joining, ready states, start, leave, the reliable control channel and packet
+  routing from SPEC.md section 4.
+- **The link between them:** the core exports `nc_enable`, `nc_events`,
+  `nc_get`, `nc_set`, `nc_tx_take`, `nc_rx_put`, `nc_rx_clear`,
+  `nc_info_write` and `nc_param_read`, standing in for the SPI link.
+
+To use the ready-built core, load `reference-emulator/dist/n64.js` like any
+Orion-style N64 core, create a `NetCartESP32` for it with a medium, call
+`attach()` and call `tick(time_ms)` after every frame. `air.js` is the medium
+for consoles in one process. A UDP or WebRTC medium between machines is still
+to be written.
+
+To build it yourself, apply `reference-emulator/netcart-reference-core.patch`
+to mupen64plus-libretro-nx (tested on the Orion build of 8623e490a8) and add
+`HAVE_NETCART_REF=1` to the usual make line. Without that flag the core is
+unchanged.
+
+How Orion supports NetCart is up to Orion; the registers in SPEC.md are the
+contract.
+
+## Tests
+
+Run from `tools/`, with the reference core and the test ROM:
+
+| Test | What it does |
+|---|---|
+| `node test-netcart.js ../reference-emulator/dist/n64.js naval_net.z64 out/` | Four consoles, driven through their controllers: console 1 hosts, consoles 2 to 4 search, join and ready up, everyone picks a ship, and the host starts a battle. Screenshots of each step |
+| `node test-netcart-leave.js ../reference-emulator/dist/n64.js naval_net.z64 out/` | A guest leaves and joins again, then the host closes the lobby |
+| `node test-menus.js <core n64.js> <rom> out/ [netcart]` | One console through the main menu, NetCart menu, single player and split screen. Without `netcart`, NetCart is absent |
+
+Time in the tests is emulated time (60 frames = 1 second). The simulated
+Wi-Fi room adds 3 to 7 ms of delay and 1% packet loss. Set `NC_DEBUG=1` to log
+every command the game sends to NetCart.
+
+![Four consoles in one battle](docs/battle-4-consoles.png)
 
 ## License
 
