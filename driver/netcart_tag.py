@@ -10,7 +10,7 @@ of the file, outside anything the game loads. Running this twice is harmless.
 """
 import sys
 
-SPEC = 2   # NetCart spec version the game was written for (2: unlock key)
+SPEC = 3   # NetCart spec version the game was written for (3: RDRAM mailbox)
 
 rom, title = sys.argv[1], sys.argv[2]
 data = open(rom, 'rb').read()

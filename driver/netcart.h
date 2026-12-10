@@ -2,9 +2,9 @@
 #define NCO_NETCART_H
 
 /*
- * Orion NetCart driver. The adapter sits in cartridge space at 0x13FE0000
- * (see ORION-NETCART.md). It carries datagrams of up to 1400 bytes between
- * up to 4 consoles in a session, like UDP over the internet.
+ * Orion NetCart driver (spec 3: a mailbox in the console's RAM that the
+ * emulator's web page services; see SPEC.md). It carries datagrams of up to
+ * 1400 bytes between up to 4 consoles in a session, like UDP over the internet.
  */
 #include <stdbool.h>
 #include <stdint.h>

@@ -144,7 +144,6 @@ function shot(c, tag) {
   console.log(`simulated internet paths: ${PATHS.map((p, i) => `${i + 1}=${p.where} ${p.ms}ms`).join(", ")}`);
   const consoles = [];
   for (let i = 0; i < 4; i++) consoles.push(await bootConsole(i));
-  if (!consoles[0].net.present()) throw new Error("core has no NetCart");
 
   consoles[0].net.connect("new");           // console 1 creates the invite
   const joinAt = [null, 60, 90, 120];       // frames: the others follow the link
@@ -159,11 +158,12 @@ function shot(c, tag) {
         log(c.ci, `opens invite ${invite}`);
         c.net.connect(code);
       }
-      c.net.tick(clock);
       c.M._or_run(); c.M._or_audio_clear();
+      c.net.tick(clock);                    // after the frame: service the game's mailbox
     }
     clock += FRAME_MS;
     runDue();
+    if (f === 300 && !consoles.every((c) => c.net.present())) throw new Error("no NetCart mailbox in the game's RAM after 5s (not a spec 3 game?)");
     if ((f + 1) % 150 === 0) {
       const tag = String(f + 1).padStart(4, "0");
       for (const c of consoles) shot(c, tag);

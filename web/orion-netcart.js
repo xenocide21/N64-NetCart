@@ -1,7 +1,7 @@
 // Orion NetCart: page side. Connects an N64 core's NetCart adapter to the relay.
 //
 //   const net = new OrionNetCart({ romId, base: "" });
-//   net.attach(Module);              // after the core is created, before or after boot
+//   net.attach(Module);              // after the core is created (stock core: uses or_ram)
 //   net.connect("new");              // host: makes an invite  -> net.inviteUrl()
 //   net.connect(codeFromLink);       // guest: joins it
 //   // once per emulated frame (or on a timer):
@@ -9,7 +9,7 @@
 //
 // Up to 4 consoles. Each console runs its own copy of the game in its own
 // browser and sees the others only through packets, exactly like consoles on
-// the internet. Wire protocol: NETCART-RELAY.md. Core side: ORION-NETCART.md.
+// the internet. Wire protocol: NETCART-RELAY.md. Game side: SPEC.md (spec 3, RDRAM mailbox).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.OrionNetCart = factory();
@@ -17,6 +17,8 @@
   "use strict";
   const PROTOCOL = "netcart-1";
   const MTU = 1400;
+  const MAGIC0 = 0x4F4E4554, MAGIC1 = 0x4D425833, PAGE = 0x50414745;   // "ONET" "MBX3" "PAGE"
+  const W = { PAGE: 4, STATUS: 5, NODE: 6, HOST: 7, PEERS: 8, RTT: 9, ADDR0: 10, TX_HEAD: 14, TX_TAIL: 15, RX_HEAD: 16, RX_TAIL: 17 };
 
   function ipv4(s) {
     if (typeof s !== "string") return 0;
@@ -32,7 +34,7 @@
       this.loc = opts.location || (typeof location !== "undefined" ? location : { protocol: "http:", host: "localhost", origin: "http://localhost", pathname: "/" });
       this.onStatus = opts.onStatus || (() => {});
       this.cid = opts.cid || Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8);
-      this.M = null; this.scratch = 0;
+      this.M = null; this.mbx = -1; this.rxq = [];
       this.ws = null; this.code = null; this.seat = -1;
       this.peers = 0; this.addrs = [null, null, null, null]; this.rtts = [0, 0, 0, 0];
       this.rtt = 0; this.lastPing = -1e9; this.lastNow = 0; this.lastRttSent = -1;
@@ -41,23 +43,19 @@
     }
 
     // ---- core ----------------------------------------------------------
-    // Turns the core's adapter on (it is off by default, so the core acts like
-    // a stock core) and connects it to this module. Call it only for NetCart
-    // games: ones whose ROM contains "ORION-NETCART:".
+    // Spec 3: the game keeps a mailbox in its own RAM (see SPEC.md). This
+    // module reads and writes the console's RAM through the frontend's
+    // or_ram() export, so it works with a stock core: no core changes.
+    // Call attach() only for NetCart games (isNetCartRom), then call tick()
+    // once per emulated frame, after or_run().
     attach(Module) {
-      this.M = Module;
-      if (Module._or_net_enable) Module._or_net_enable(1);
-      Module.orionNet = { send: (dest, bytes) => this.sendPacket(dest, bytes) };
-      if (Module._malloc) this.scratch = Module._malloc(MTU + 16);
-      this.pushSession();
+      this.M = Module; this.mbx = -1; this.nextScan = 0; this.rxq = [];
     }
 
-    // Turn the adapter off again (the core goes back to behaving like stock).
     detach() {
       this.disconnect();
-      if (this.M && this.M._or_net_enable) this.M._or_net_enable(0);
-      if (this.M) delete this.M.orionNet;
-      this.M = null;
+      if (this.M && this.mbx >= 0) this.w32(W.PAGE, 0);
+      this.M = null; this.mbx = -1; this.rxq = [];
     }
 
     // True if a ROM image (Uint8Array) is a NetCart game.
@@ -71,19 +69,84 @@
       return false;
     }
 
-    present() { return !!(this.M && this.M._or_net_present && this.M._or_net_present()); }
+    present() { return this.mbx >= 0; }
+
+    // RDRAM keeps each 32-bit word in host order, so a word at N64 address A
+    // is a plain Uint32 at ram + A, and a byte at A sits at ram + (A ^ 3).
+    heap() {
+      const buf = this.M.HEAPU8.buffer;
+      if (this.h32buf !== buf) { this.h32buf = buf; this.h8 = new Uint8Array(buf); this.h32 = new Uint32Array(buf); }
+    }
+    r32(word) { return this.h32[(this.ram + this.mbx) / 4 + word]; }
+    w32(word, v) { this.heap(); this.h32[(this.ram + this.mbx) / 4 + word] = v >>> 0; }
+
+    // Look through the console's RAM for the mailbox the game set up.
+    scan() {
+      const size = this.M._or_ram_size(), base = this.ram / 4, h = this.h32;
+      for (let a = 0; a + 128 <= size; a += 8) {
+        if (h[base + a / 4] !== MAGIC0 || h[base + a / 4 + 1] !== MAGIC1 || h[base + a / 4 + 2] !== a) continue;
+        const lay = h[base + a / 4 + 3];
+        this.txSlots = lay >>> 24; this.rxSlots = (lay >>> 16) & 255; this.slotSize = lay & 0xFFFF;
+        if (!this.txSlots || !this.rxSlots || this.slotSize < MTU + 8) continue;
+        this.mbx = a; this.txBase = a + 128; this.rxBase = this.txBase + this.txSlots * this.slotSize;
+        this.w32(W.PAGE, PAGE);
+        this.onStatus({ state: this.state, detail: "game found", code: this.code, seat: this.seat, peers: this.peers, rtt: this.rtt, invite: this.inviteUrl() });
+        return true;
+      }
+      return false;
+    }
+
+    // Once per frame: find the mailbox, publish the session, move packets.
+    service(now) {
+      const M = this.M;
+      if (!M || !M._or_ram) return;
+      this.ram = M._or_ram();
+      this.heap();
+      if (this.mbx >= 0 && (this.r32(0) !== MAGIC0 || this.r32(1) !== MAGIC1 || this.r32(2) !== this.mbx)) this.mbx = -1;  // reset / new game
+      if (this.mbx < 0) {
+        if (now < this.nextScan) { this.rxq.length = 0; return; }
+        if (!this.scan()) { this.nextScan = now + 500; this.rxq.length = 0; return; }
+      }
+      this.pushSession();
+      // game -> network
+      let tail = this.r32(W.TX_TAIL);
+      const head = this.r32(W.TX_HEAD);
+      for (let n = 0; tail !== head && n < this.txSlots; n++, tail = (tail + 1) >>> 0) {
+        const s = this.txBase + (tail % this.txSlots) * this.slotSize;
+        const dest = this.h32[(this.ram + s) / 4] & 255, len = this.h32[(this.ram + s) / 4 + 1];
+        if (len > 0 && len <= MTU) {
+          const out = new Uint8Array(len);
+          for (let i = 0; i < len; i++) out[i] = this.h8[this.ram + ((s + 8 + i) ^ 3)];
+          this.sendPacket(dest, out);
+        }
+      }
+      this.w32(W.TX_TAIL, tail);
+      // network -> game
+      let rh = this.r32(W.RX_HEAD);
+      const rt = this.r32(W.RX_TAIL);
+      while (this.rxq.length && ((rh - rt) >>> 0) < this.rxSlots) {
+        const [src, p] = this.rxq.shift();
+        const s = this.rxBase + (rh % this.rxSlots) * this.slotSize;
+        for (let i = 0; i < p.length; i++) this.h8[this.ram + ((s + 8 + i) ^ 3)] = p[i];
+        this.h32[(this.ram + s) / 4] = src;
+        this.h32[(this.ram + s) / 4 + 1] = p.length;
+        rh = (rh + 1) >>> 0;
+      }
+      this.w32(W.RX_HEAD, rh);
+    }
 
     pushSession() {
-      const M = this.M;
-      if (!M || !M._or_net_session) return;
+      if (!this.M || this.mbx < 0) return;
       const linked = this.state === "linked" && this.seat >= 0;
-      if (!linked) { M._or_net_session(0, -1, 0, -1, 0); return; }
+      if (!linked) { this.w32(W.STATUS, 0); this.w32(W.NODE, 0xFFFFFFFF); this.w32(W.HOST, 0xFFFFFFFF); this.w32(W.PEERS, 0); return; }
       // Round trip to the host: up to the relay and down again on both legs.
       let rtt;
       if (this.seat === 0) { rtt = 0; for (let i = 1; i < 4; i++) if (this.peers & (1 << i)) rtt = Math.max(rtt, this.rtt + this.rtts[i]); }
       else rtt = this.rtt + this.rtts[0];
-      M._or_net_session(1, this.seat, this.peers, 0, Math.round(rtt));
-      for (let i = 0; i < 4; i++) M._or_net_addr(i, ipv4(this.addrs[i]));
+      this.w32(W.NODE, this.seat); this.w32(W.HOST, 0); this.w32(W.PEERS, this.peers);
+      this.w32(W.RTT, Math.round(rtt));
+      for (let i = 0; i < 4; i++) this.w32(W.ADDR0 + i, ipv4(this.addrs[i]));
+      this.w32(W.STATUS, 1);                              // LINK, last
     }
 
     // core -> network
@@ -96,12 +159,11 @@
       this.stats.sent++; this.stats.bytesOut += out.length;
     }
 
-    // network -> core
+    // network -> core (queued; service() copies it into the game's RX ring)
     deliver(src, payload) {
-      const M = this.M;
-      if (!M || !this.scratch || payload.length > MTU) return;
-      M.HEAPU8.set(payload, this.scratch);
-      M._or_net_push(src, this.scratch, payload.length);
+      if (!this.M || this.mbx < 0 || payload.length > MTU) return;
+      if (this.rxq.length >= 256) this.rxq.shift();
+      this.rxq.push([src, payload.slice()]);
       this.stats.received++; this.stats.bytesIn += payload.length + 1;
     }
 
@@ -141,9 +203,11 @@
       this.setState("off");
     }
 
-    // Call often (every frame is fine): pings and reconnects.
+    // Call once per emulated frame, after or_run(): services the game's
+    // mailbox, pings and reconnects.
     tick(now) {
       this.lastNow = now;
+      this.service(now);
       if (this.state === "reconnecting" && !this.ws) {
         if (this.retryClock == null) this.retryClock = now;
         if (now - this.retryClock >= this.retryAt) this.connect(this.code);
