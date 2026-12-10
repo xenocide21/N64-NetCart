@@ -3,7 +3,7 @@
 //   node test-relay.js 8790
 // Four page modules, each servicing the mailbox in a stand-in console's RAM.
 "use strict";
-const OrionNetCart = require("../web/orion-netcart");
+const OrionNetCart = require("./orion-netcart");
 const port = +(process.argv[2] || 8790);
 
 // A stand-in console: 1 MB of "RDRAM" holding a spec 3 mailbox, plus helpers

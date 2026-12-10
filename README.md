@@ -1,105 +1,63 @@
-# N64 NetCart
+# NetCart
 
-NetCart is a network adapter for the Nintendo 64 that exists in the **Orion**
-web emulator. With it, up to 4 people play the same game online. Each person
-has their own console, in their own browser, on their own screen, and the
-consoles reach each other over the internet through a small relay server.
+NetCart is a planned cartridge pass-through adapter that links up to four
+Nintendo 64 consoles over its own Wi-Fi, with no PC, router or internet. The
+console sees a small register window on the cartridge bus; the adapter runs
+the lobby and carries the game's packets.
 
-This is not emulator netplay. Each browser runs a complete console by itself,
-and the game does its own networking. It decides what to send (commands,
-positions, shots), and NetCart just carries the packets, like a network card
-would. To the game it looks like real online hardware: each console has a node
-number, an address and a measured ping, and packets arrive with real internet
-delays.
+The design is set out in the **NetCart hardware specification, rev 0**
+(approved 10 Dec 2026): an iCE40UP5K FPGA on the bus and an ESP32-S3 for the
+network, a register window at PI address `0x1FE00000`, a host-run Wi-Fi lobby
+and a small UDP protocol. No hardware has been built yet.
 
-![Four consoles in one online battle](docs/four-consoles-online.png)
-
-*Four consoles in one 2v2 battle of Naval Combat Operations, each on a
-different simulated internet connection (Seattle, Dallas, New York, London).*
-
-## How it fits together
-
-```
- browser 1 (host)                      relay server                browser 2..4
- ┌─────────────────────┐   WebSocket   ┌─────────────────┐  WebSocket ┌──────────┐
- │ game ROM            │ ───────────── │ room "DSWETT"   │ ────────── │ same     │
- │  └ mailbox in RAM   │               │ seats 0-3       │            │          │
- │ N64 core (stock)    │               │ forwards bytes  │            │          │
- │ orion-netcart.js    │               └─────────────────┘            └──────────┘
- │  └ services mailbox │
- └─────────────────────┘
-```
-
-1. **Hosting:** the host presses Invite on the player page, which creates a
-   room on the relay and gives a link with an invite code.
-2. **Joining:** friends open the link. Their page boots the same game and joins
-   the room, up to 4 consoles in all.
-3. **Inside the game:** the game keeps a small mailbox in its own RAM. Once per
-   frame the page reads the console's RAM, sends what the game queued and
-   delivers what arrived. Up to 1400 bytes go to one console or to all of them.
-
-**No core changes.** The page uses the frontend's existing `or_ram()` export,
-so NetCart works with the stock Orion N64 core.
-
-## What's here
+This repository holds what can be built and tested today:
 
 | Folder | What it is |
 |---|---|
-| [`SPEC.md`](SPEC.md) | The full specification: mailbox layout, ROM tag, page API, relay protocol, testing |
-| `driver/` | The game side: a libdragon driver (`netcart.c`/`netcart.h`) and the build script that tags a ROM as a NetCart game |
-| `web/` | `orion-netcart.js`: services the game's mailbox, connects to the relay, makes invite links, reconnects |
-| `server/` | The relay room logic and a reference relay server (Node + `ws`) |
-| `tools/` | `test-4p.js` runs 4 consoles on a simulated internet; `test-relay.js` checks a real relay over WebSockets |
+| `driver/` | The game-side libdragon driver for the rev 0 registers (`netcart.c`, `netcart.h`) and the ROM tag tool. Copy it into a game |
+| `reference-emulator/` | The NetCart bus side (the FPGA's registers, slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/netcart_dev.c` and `netcart-reference-core.patch`, built with `HAVE_NETCART_REF=1` |
+| `emu/` | The network side (the ESP32-S3 firmware) in JavaScript, `netcart-esp32.js`, and `air.js`, a simulated Wi-Fi room for tests |
+| `tools/` | Tests: `test-netcart.js` (4 consoles from the menus into a battle), `test-netcart-leave.js` (leave, rejoin, host closes), `test-menus.js` (one console's menus) |
+| `legacy/spec3/` | The earlier RDRAM-mailbox design for the Orion web emulator, kept for reference. It cannot exist as hardware |
 
-## For game developers
+![Four consoles in one NetCart lobby](docs/lobby-4-consoles.png)
 
-1. **Add the driver:** copy `driver/netcart.c` and `netcart.h` into your
-   libdragon game.
-2. **Detect NetCart:** call `net_present()` (every frame is fine). The first
-   call sets up the mailbox. It returns true once the Orion page has found it.
-   Anywhere else (real hardware, other emulators) it stays false, and the game
-   plays offline.
-3. **Exchange packets:** use `net_send()` and `net_recv()`. `net_node()`,
-   `net_host()`, `net_peers()` and `net_rtt_ms()` describe the session.
-4. **Tag the ROM:** run `driver/netcart_tag.py` on the finished ROM, so the
-   player page knows to show the invite button.
+## How a game uses it
 
-The mailbox is ordinary RAM inside the game, so games that don't use NetCart
-are never affected.
+1. Call `net_set_game(id, version)` once, then `net_present()`. It unlocks the
+   adapter and checks its ID; without a NetCart it returns false.
+2. Host or join: `net_command(NC_HOST, 4, 0)`, or `NC_SCAN`, then
+   `net_lobby()` to list lobbies and `NC_JOIN` to join one. Poll
+   `net_command_result()` until it is no longer `NET_RUNNING`.
+3. In the lobby, `net_player()` gives the roster and `net_ready_mask()` who is
+   ready; guests send `NC_READY`, the host sends `NC_START`.
+4. Once `net_state()` is `NS_GAME`, the game sends its own packets with
+   `net_send()` and reads them with `net_recv()`.
 
-**libdragon:** the official repository was archived on 1 Oct 2026 with two
-bugs in its OpenGL code that crash 3D games at random in this core and on
-Ares. Build with the fixed copy at
-[xenocide21/libdragon](https://github.com/xenocide21/libdragon) (default
-branch `preview`). SPEC.md section 6 explains the bugs.
+Naval Combat Operations (alpha 0.10) is the first game to use it.
 
-## For the site
+## Running the reference emulator
 
-1. **Core:** nothing to do. NetCart works with the stock N64 core.
-2. **Page:** load `web/orion-netcart.js` on the player page. For NetCart games
-   only (`OrionNetCart.isNetCartRom(rom)`), attach it to the core and call
-   `tick()` right after each `_or_run()`. Add the Invite button and the
-   `?net=CODE` join. SPEC.md section 3 has the steps.
-3. **Server:** route `/net/<romId>/<code>` WebSockets to the relay. Either port
-   `server/relay-room.js` into your backend, or run `server/relay-server.js`.
-   Security belongs to your backend: origin checks, rate limits and TLS.
+1. Apply `reference-emulator/netcart-reference-core.patch` to
+   mupen64plus-libretro-nx (tested on the Orion build, 8623e490a8) and build
+   with `HAVE_NETCART_REF=1` added to the usual make line. Without the flag the
+   core is unchanged.
+2. The core exports `nc_enable` (plug the cart in), `nc_events`, `nc_get`,
+   `nc_set`, `nc_tx_take`, `nc_rx_put`, `nc_rx_clear`, `nc_info_write` and
+   `nc_param_read`: the SPI link between the FPGA and the ESP32.
+3. `emu/netcart-esp32.js` drives those exports. Give it a medium: `air.js` for
+   tests in one process, or a UDP or WebRTC medium between machines (to be
+   written).
+4. `node tools/test-netcart.js <n64.js> <rom> <outdir>` runs four consoles
+   through the menus into one battle and writes screenshots.
 
-## As real hardware
-
-A physical adapter can't read the console's RAM, so it would need its own way
-in, such as a pass-through cartridge with an ESP32 for Wi-Fi. Games would keep
-the same driver API; only the inside of `netcart.c` would change.
-
-## Games
-
-- [Naval Combat Operations](https://github.com/xenocide21/Naval-Combat-Operations):
-  WWII naval battles for up to 4 players. It is the first official NetCart game.
+How Orion implements NetCart is up to Orion. The registers in the
+specification are the contract.
 
 ## License
 
-MIT (see [LICENSE](LICENSE)): everything in this repository.
-
-## Credits
+MIT (see [LICENSE](LICENSE)), except `reference-emulator/`, which patches the
+GPL-2.0 mupen64plus core and is GPL-2.0 like that core.
 
 Designed by Xenocide21, written with Claude (AI). The Orion emulator is by
-Joseph; its N64 core is mupen64plus-libretro-nx.
+Joseph.

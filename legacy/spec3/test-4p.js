@@ -14,8 +14,8 @@
 // another. The AUTOTEST ROM's host starts the battle once all 4 are in.
 "use strict";
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
-const { Rooms } = require("../server/relay-room");
-const OrionNetCart = require("../web/orion-netcart");
+const { Rooms } = require("./server/relay-room");
+const OrionNetCart = require("./orion-netcart");
 
 const [corePath, romPath, framesArg, outArg] = process.argv.slice(2);
 const FRAMES = +(framesArg || 1800);
