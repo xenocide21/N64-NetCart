@@ -1,0 +1,23 @@
+# console 3: searches for the lobby, joins, readies, picks a ship
+wait 260
+press DOWN
+press DOWN
+press A
+press DOWN
+press A
+say searching
+wait 300
+shot 3-join-list
+press A
+say joining
+wait 150
+shot x-lobby-guest
+press A
+say ready
+wait 840
+shot 5-setup
+press UP
+press A
+say confirmed a ship
+wait 1500
+shot 8-battle

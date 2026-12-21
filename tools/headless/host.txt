@@ -1,0 +1,26 @@
+# console 1: hosts a NetCart lobby, starts it once everyone is ready, starts the battle
+wait 120
+shot 1-main-menu
+press DOWN
+press DOWN
+press A
+wait 10
+shot 2-netcart-menu
+press A
+say hosting
+wait 1100
+shot 4-lobby-ready
+press START
+say starts the lobby
+wait 200
+shot 5-setup
+press DOWN
+press A
+wait 300
+shot 6-setup-confirmed
+press START
+say starts the battle
+wait 600
+shot 7-battle
+wait 600
+shot 8-battle

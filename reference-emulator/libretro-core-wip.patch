@@ -1,0 +1,1845 @@
+diff --git a/Makefile b/Makefile
+index 2443f80..7cf25c2 100644
+--- a/Makefile
++++ b/Makefile
+@@ -654,7 +654,7 @@ ifeq ($(DEBUG), 1)
+    CPUOPTS += -O0 -g
+    CPUOPTS += -DOPENGL_DEBUG
+ else
+-   CPUOPTS += -DNDEBUG -fsigned-char -ffast-math -fno-strict-aliasing -fomit-frame-pointer -fvisibility=hidden
++   CPUOPTS += -DNDEBUG -fsigned-char -fno-strict-aliasing -fomit-frame-pointer -fvisibility=hidden
+ ifneq ($(platform), libnx)
+    CPUOPTS := -O3 $(CPUOPTS)
+ endif
+diff --git a/Makefile.common b/Makefile.common
+index 72aef3a..6e3bd64 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -391,6 +391,17 @@ SOURCES_CXX   += \
+ 	$(VIDEODIR_GLIDEN64)/src/GLideNHQ/TxUtil.cpp \
+ 	$(VIDEODIR_GLIDEN64)/src/RSP_LoadMatrix.cpp
+ 
++# NetCart reference model (bus side). Reference emulator only.
++ifeq ($(HAVE_NETCART_REF), 1)
++SOURCES_C   += $(CORE_DIR)/src/device/cart/netcart_dev.c \
++               $(CORE_DIR)/src/device/cart/netcart_esp32.c
++CFLAGS      += -DHAVE_NETCART_REF
++ifneq (,$(findstring .dll,$(TARGET)))
++LDFLAGS     += -lws2_32
++endif
++CXXFLAGS    += -DHAVE_NETCART_REF
++endif
++
+ ifeq ($(HAVE_THR_AL), 1)
+ CFLAGS      += -DHAVE_THR_AL
+ CXXFLAGS    += -DHAVE_THR_AL
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 4a9f129..919add8 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -56,6 +56,9 @@
+ #include "device/rcp/pi/pi_controller.h"
+ #include "device/pif/pif.h"
+ #include "libretro_memory.h"
++#ifdef HAVE_NETCART_REF
++#include "device/cart/netcart_esp32.h"
++#endif
+ 
+ #include "audio_plugin.h"
+ 
+@@ -1878,6 +1881,50 @@ static bool retro_init_vulkan(void)
+ #endif
+ }
+ 
++#ifdef HAVE_NETCART_REF
++static void netcart_log(const char *msg)
++{
++    if (log_cb)
++        log_cb(RETRO_LOG_INFO, CORE_NAME ": NetCart: %s\n", msg);
++}
++
++/* Plug in the NetCart (the network side of the reference model) with the
++ * core options, the frontend's user name and system/netcart.cfg. */
++static void netcart_start(void)
++{
++    struct netcart_config cfg;
++    struct retro_variable var;
++    const char *user = NULL;
++    char path[1024];
++
++    memset(&cfg, 0, sizeof(cfg));
++    cfg.enabled = 1;
++    cfg.port = NETCART_DEFAULT_PORT;
++
++    var.key = CORE_NAME "-netcart";
++    var.value = NULL;
++    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++       cfg.enabled = strcmp(var.value, "disabled") != 0;
++
++    var.key = CORE_NAME "-netcart-port";
++    var.value = NULL;
++    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++       cfg.port = (uint16_t)atoi(var.value);
++
++    if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &user) && user && user[0])
++       snprintf(cfg.name, sizeof(cfg.name), "%s", user);
++
++    snprintf(path, sizeof(path), "%s/netcart.cfg", retro_get_system_directory());
++    netcart_esp32_read_config(path, &cfg);
++
++    if (!netcart_esp32_start(&cfg, netcart_log) && environ_cb)
++    {
++       struct retro_message msg = { "NetCart: no free UDP port, online play is off", 240 };
++       environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
++    }
++}
++#endif
++
+ bool retro_load_game(const struct retro_game_info *game)
+ {
+     char* gamePath;
+@@ -2003,12 +2050,18 @@ bool retro_load_game(const struct retro_game_info *game)
+     }
+     
+     load_game_successful = true;
++#ifdef HAVE_NETCART_REF
++    netcart_start();
++#endif
+ 
+     return true;
+ }
+ 
+ void retro_unload_game(void)
+ {
++#ifdef HAVE_NETCART_REF
++    netcart_esp32_stop();
++#endif
+     if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
+     {
+        environ_clear_thread_waits_cb(1, NULL);
+@@ -2066,6 +2119,10 @@ void retro_run (void)
+ 
+     co_switch(game_thread);
+ 
++#ifdef HAVE_NETCART_REF
++    netcart_esp32_tick();     /* the NetCart's network side, once per frame */
++#endif
++
+     if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+     {
+        glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
+diff --git a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+index fb39aa9..33d7a5f 100644
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -1724,6 +1724,38 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+         },
+         "none"
+     },
++#ifdef HAVE_NETCART_REF
++    {
++        CORE_NAME "-netcart",
++        "NetCart",
++        NULL,
++        "Plug in a NetCart for online play in games that support it (LAN, or the hosts listed in system/netcart.cfg). Takes effect when a game is loaded.",
++        NULL,
++        NULL,
++        {
++            {"enabled", NULL},
++            {"disabled", NULL},
++            { NULL, NULL },
++        },
++        "enabled"
++    },
++    {
++        CORE_NAME "-netcart-port",
++        "NetCart UDP Port",
++        NULL,
++        "First UDP port the NetCart listens on; the next 7 are tried if it is in use. Every player must use the same setting. Takes effect when a game is loaded.",
++        NULL,
++        NULL,
++        {
++            {"6464", NULL},
++            {"7464", NULL},
++            {"8464", NULL},
++            {"9464", NULL},
++            { NULL, NULL },
++        },
++        "6464"
++    },
++#endif
+     { NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },
+ };
+ 
+diff --git a/mupen64plus-core/src/device/cart/netcart_esp32.c b/mupen64plus-core/src/device/cart/netcart_esp32.c
+new file mode 100644
+index 0000000..fe46c9b
+--- /dev/null
++++ b/mupen64plus-core/src/device/cart/netcart_esp32.c
+@@ -0,0 +1,789 @@
++/*
++ * NetCart reference model: the network side, in C. See netcart_esp32.h.
++ *
++ * This follows emu/netcart-esp32.js line for line where it can (the same
++ * states, commands, messages, timers and register updates), so the two
++ * models behave alike. What differs is the medium:
++ *
++ *   - Datagrams travel over a real UDP socket. A device is addressed by its
++ *     IPv4 address and port.
++ *   - Beacons: in place of radio beacons, a scanning device sends a PROBE to
++ *     the LAN broadcast address and to 127.0.0.1 on each of the 8 NetCart
++ *     ports, and to every configured peer address. A hosting device answers
++ *     each probe with its 32-byte beacon record. Probe and beacon packets
++ *     start with "NC64", which the protocol parser rejects (its byte 2 must
++ *     be PROTO 1), so they never mix with protocol traffic.
++ *   - RSSI is fixed at -45 dBm.
++ */
++#include "netcart_esp32.h"
++
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#ifdef _WIN32
++#  ifndef WIN32_LEAN_AND_MEAN
++#    define WIN32_LEAN_AND_MEAN
++#  endif
++#  include <winsock2.h>
++#  include <ws2tcpip.h>
++#  include <windows.h>
++typedef SOCKET nc_sock_t;
++#  define NC_BAD_SOCK INVALID_SOCKET
++#  define nc_close closesocket
++#else
++#  include <sys/types.h>
++#  include <sys/socket.h>
++#  include <netinet/in.h>
++#  include <arpa/inet.h>
++#  include <netdb.h>
++#  include <fcntl.h>
++#  include <unistd.h>
++typedef int nc_sock_t;
++#  define NC_BAD_SOCK (-1)
++#  define nc_close close
++#endif
++
++/* ---- the bus side (netcart_dev.c) ------------------------------------- */
++extern void nc_enable(int on);
++extern uint32_t nc_events(void);
++extern uint32_t nc_get(int field);
++extern void nc_set(int field, uint32_t v);
++extern uint32_t nc_tx_take(uint8_t* out);
++extern int nc_rx_put(uint32_t src, const uint8_t* data, uint32_t len);
++extern void nc_rx_clear(void);
++extern void nc_info_write(uint32_t off, const uint8_t* data, uint32_t len);
++extern void nc_param_read(uint8_t* out);
++
++/* session states, commands, errors (spec section C) */
++enum { S_IDLE = 0, S_HOSTING, S_SCANNING, S_JOINING, S_LOBBY, S_GAME, S_ERROR };
++enum { C_HOST = 1, C_SCAN, C_JOIN, C_READY, C_START, C_KICK, C_LEAVE, C_SET_NAME, C_END_GAME };
++enum { E_OK = 0x100, E_BUSY = 1, E_BAD_CMD, E_BAD_STATE, E_NOT_HOST, E_LOBBY_FULL, E_VERSION_MISMATCH,
++       E_NOT_FOUND, E_TIMEOUT, E_LINK_LOST, E_BAD_LEN, E_TX_FULL, E_RADIO_FAULT };
++/* core fields (netcart_dev.c) */
++enum { F_LOCKED = 0, F_CMD, F_ARG0, F_ARG1, F_GAME_ID, F_GAME_VER,
++       F_ESP_STATUS = 10, F_SESSION, F_RTT, F_RESULT, F_ERROR, F_LOBBY_COUNT, F_STATS, F_INFO_CHANGED, F_RX_BACKLOG };
++enum { EV_TX = 1, EV_CMD = 2, EV_RXPOP = 4, EV_LOCK = 8, EV_RESET = 16, EV_CTRL = 32 };
++/* protocol message types (spec section E) */
++enum { T_JOIN_REQ = 1, T_JOIN_ACK, T_JOIN_NAK, T_ROSTER, T_READY, T_START, T_END_GAME, T_LEAVE, T_KICK,
++       T_PING = 0x10, T_PONG = 0x11, T_ACK = 0x12, T_DATA = 0x20 };
++#define MAGIC 0x4e43
++#define PROTO 1
++#define HDR 12
++#define MTU 1400
++#define SEATS 4
++#define RESEND_MS 50
++#define RESEND_TRIES 20
++#define PING_MS 250
++#define DEAD_MS 3000
++#define SEND_Q 16
++#define RECV_Q 32
++#define CTRL_MAX 96          /* largest control payload: ROSTER, 4 + 4 * 20 */
++#define MAX_LOBBIES 16
++#define PROBE_MS 300
++
++static int is_control(int t) { return t >= T_JOIN_ACK && t <= T_KICK && t != T_LEAVE; }
++
++typedef struct { uint32_t ip; uint16_t port; } addr_t;      /* both in network byte order */
++static int addr_eq(addr_t a, addr_t b) { return a.ip == b.ip && a.port == b.port; }
++
++typedef struct { uint16_t seq; uint8_t type, dst; uint16_t len; uint8_t payload[CTRL_MAX]; double next; int tries; } umsg_t;
++
++/* One reliable control channel to one other device (section E, Rules). */
++typedef struct {
++    addr_t addr;
++    uint16_t send_seq, recv_next;
++    umsg_t unacked[SEND_Q]; int nunacked;
++    double last_heard, last_ping, rtt;
++} link_t;
++static void link_init(link_t* l, addr_t a) { memset(l, 0, sizeof(*l)); l->addr = a; l->send_seq = 1; l->recv_next = 1; }
++static uint16_t link_ack(const link_t* l) { return (uint16_t)(l->recv_next - 1); }
++
++typedef struct { int used; addr_t addr; char name[17]; int ready; link_t link; } seat_t;
++typedef struct { int present, ready; char name[17]; } roster_t;
++typedef struct { addr_t addr; uint8_t record[32]; int rssi; } lobby_t;
++typedef struct { uint32_t src; uint16_t len; uint8_t data[MTU]; } rxent_t;
++
++static struct {
++    int running;
++    netcart_log_fn log;
++    nc_sock_t sock;
++    uint16_t port;                 /* our port, host byte order */
++    struct netcart_config cfg;
++    uint8_t mac[6];
++    char name[17];
++    double now;
++
++    int state, seat, max_players;
++    seat_t seats[SEATS];           /* host: per seat */
++    roster_t roster[SEATS];        /* everyone */
++    int has_link; link_t link;     /* guest: the link to the host */
++    lobby_t lobbies[MAX_LOBBIES]; int nlobbies;
++    uint32_t lobby_id, session_id;
++    /* command in progress */
++    int cmd; double cmd_until;
++    int join_pending; addr_t join_addr; uint8_t join_p[28]; double join_next;
++    double probe_next;
++    rxent_t rxq[RECV_Q]; int rx_head, rx_count;
++    int advertising; uint8_t beacon[32];
++    int err;
++} D;
++
++static void logf_(const char* fmt, ...)
++{
++    char b[256];
++    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
++    if (D.log) D.log(b);
++}
++
++static double now_ms(void)
++{
++#ifdef _WIN32
++    return (double)GetTickCount64();
++#else
++    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
++#endif
++}
++
++static void put16(uint8_t* b, unsigned v) { b[0] = (uint8_t)(v >> 8); b[1] = (uint8_t)v; }
++static void put32(uint8_t* b, uint32_t v) { b[0] = (uint8_t)(v >> 24); b[1] = (uint8_t)(v >> 16); b[2] = (uint8_t)(v >> 8); b[3] = (uint8_t)v; }
++static uint32_t get32(const uint8_t* b) { return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]; }
++static void name_bytes(uint8_t* out, const char* s) { memset(out, 0, 16); for (int i = 0; i < 16 && s[i]; i++) out[i] = (uint8_t)(s[i] & 0x7f); }
++static void name_str(char* out, const uint8_t* b) { int i = 0; for (; i < 16 && b[i]; i++) out[i] = (char)b[i]; out[i] = 0; }
++
++/* ---- the medium: UDP ---------------------------------------------------- */
++static void udp_send_to(addr_t to, const uint8_t* bytes, int len)
++{
++    if (D.sock == NC_BAD_SOCK) return;
++    struct sockaddr_in sa; memset(&sa, 0, sizeof(sa));
++    sa.sin_family = AF_INET; sa.sin_addr.s_addr = to.ip; sa.sin_port = to.port;
++    sendto(D.sock, (const char*)bytes, len, 0, (struct sockaddr*)&sa, sizeof(sa));
++}
++
++static int udp_open(uint16_t first_port)
++{
++#ifdef _WIN32
++    WSADATA w; if (WSAStartup(MAKEWORD(2, 2), &w)) return 0;
++#endif
++    for (int i = 0; i < NETCART_PORTS; i++) {
++        nc_sock_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
++        if (s == NC_BAD_SOCK) return 0;
++        int one = 1;
++        setsockopt(s, SOL_SOCKET, SO_BROADCAST, (const char*)&one, sizeof(one));
++        struct sockaddr_in sa; memset(&sa, 0, sizeof(sa));
++        sa.sin_family = AF_INET; sa.sin_addr.s_addr = htonl(INADDR_ANY); sa.sin_port = htons((uint16_t)(first_port + i));
++        if (bind(s, (struct sockaddr*)&sa, sizeof(sa)) == 0) {
++#ifdef _WIN32
++            u_long nb = 1; ioctlsocket(s, FIONBIO, &nb);
++#else
++            fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
++#endif
++            D.sock = s; D.port = (uint16_t)(first_port + i);
++            return 1;
++        }
++        nc_close(s);
++    }
++    return 0;
++}
++
++static void udp_close(void)
++{
++    if (D.sock != NC_BAD_SOCK) nc_close(D.sock);
++    D.sock = NC_BAD_SOCK;
++#ifdef _WIN32
++    WSACleanup();
++#endif
++}
++
++/* ---- the SPI side ------------------------------------------------------- */
++static void set_f(int f, uint32_t v) { nc_set(f, v); }
++static uint32_t get_f(int f) { return nc_get(f); }
++
++static void publish(void)
++{
++    uint32_t peers = 0, ready = 0;
++    for (int i = 0; i < SEATS; i++) if (D.roster[i].present) { peers |= 1u << i; if (D.roster[i].ready) ready |= 1u << i; }
++    int linked = D.state == S_HOSTING || D.state == S_LOBBY || D.state == S_GAME;
++    set_f(F_ESP_STATUS, 1 | (linked ? 2 : 0) | (linked && D.seat == 0 ? 4 : 0));
++    uint32_t seat = linked ? (uint32_t)D.seat : 0xf, host = linked ? 0 : 0xf;
++    set_f(F_SESSION, (uint32_t)D.state | seat << 4 | host << 8 | (linked ? peers : 0) << 12 | (linked ? ready : 0) << 16);
++    double rtt = 0;
++    if (D.seat == 0) { for (int i = 1; i < SEATS; i++) if (D.seats[i].used && D.seats[i].link.rtt > rtt) rtt = D.seats[i].link.rtt; }
++    else if (D.has_link) rtt = D.link.rtt;
++    set_f(F_RTT, (uint32_t)(rtt * 1000.0 + 0.5));
++    set_f(F_RX_BACKLOG, (uint32_t)D.rx_count);
++}
++
++static void write_roster(void)
++{
++    uint8_t b[SEATS * 32]; memset(b, 0, sizeof(b));
++    for (int i = 0; i < SEATS; i++) {
++        if (!D.roster[i].present) continue;
++        b[i * 32] = 1; b[i * 32 + 1] = D.roster[i].ready ? 1 : 0; b[i * 32 + 2] = (uint8_t)i;
++        name_bytes(&b[i * 32 + 4], D.roster[i].name);
++    }
++    nc_info_write(0x400, b, sizeof(b));
++    set_f(F_INFO_CHANGED, 1);
++}
++
++static void finish(uint32_t code) { if (D.cmd) { publish(); set_f(F_RESULT, code); D.cmd = 0; } }
++static void fail(int code) { D.err = code; set_f(F_ERROR, (uint32_t)code); }
++
++static void reset_session(void)
++{
++    D.state = S_IDLE; D.seat = -1;
++    memset(D.seats, 0, sizeof(D.seats));
++    memset(D.roster, 0, sizeof(D.roster));
++    D.has_link = 0;
++    D.nlobbies = 0; D.lobby_id = 0; D.session_id = 0;
++    D.cmd = 0; D.join_pending = 0;
++    D.rx_count = 0; D.rx_head = 0;
++    D.advertising = 0;
++    D.err = 0;
++}
++
++/* ---- traffic ------------------------------------------------------------- */
++static void send_raw(addr_t to, int type, int src, int dst, uint16_t seq, uint16_t ack, const uint8_t* payload, int len)
++{
++    uint8_t b[HDR + MTU];
++    if (len > MTU) return;
++    put16(b, MAGIC); b[2] = PROTO; b[3] = (uint8_t)type; b[4] = (uint8_t)src; b[5] = (uint8_t)dst;
++    put16(b + 6, seq); put16(b + 8, ack); put16(b + 10, (unsigned)len);
++    if (len) memcpy(b + HDR, payload, (size_t)len);
++    udp_send_to(to, b, HDR + len);
++}
++
++static void control(link_t* l, int type, int dst, const uint8_t* payload, int len)
++{
++    if (!l || len > CTRL_MAX) return;
++    uint16_t seq = l->send_seq++;
++    if (l->nunacked >= SEND_Q) { memmove(&l->unacked[0], &l->unacked[1], sizeof(umsg_t) * (SEND_Q - 1)); l->nunacked--; }
++    umsg_t* m = &l->unacked[l->nunacked++];
++    m->seq = seq; m->type = (uint8_t)type; m->dst = (uint8_t)dst; m->len = (uint16_t)len;
++    if (len) memcpy(m->payload, payload, (size_t)len);
++    m->next = D.now + RESEND_MS; m->tries = 1;
++    send_raw(l->addr, type, D.seat & 0xff, dst, seq, link_ack(l), m->payload, len);
++}
++
++static void deliver(uint32_t src, const uint8_t* data, int len)
++{
++    if (len < 1 || len > MTU) return;
++    if (D.rx_count >= RECV_Q) { D.rx_head = (D.rx_head + 1) % RECV_Q; D.rx_count--; }   /* full: oldest dropped */
++    rxent_t* e = &D.rxq[(D.rx_head + D.rx_count) % RECV_Q];
++    e->src = src; e->len = (uint16_t)len; memcpy(e->data, data, (size_t)len);
++    D.rx_count++;
++}
++
++static void refill_rx(void)
++{
++    while (D.rx_count) {
++        rxent_t* e = &D.rxq[D.rx_head];
++        if (!nc_rx_put(e->src, e->data, e->len)) break;
++        D.rx_head = (D.rx_head + 1) % RECV_Q; D.rx_count--;
++    }
++}
++
++static void send_data(int src, int dest, const uint8_t* data, int len)
++{
++    if (D.seat == 0) {                          /* host: to one guest, or to every guest */
++        for (int i = 1; i < SEATS; i++) {
++            if (!D.seats[i].used || (dest != 0xff && dest != i)) continue;
++            send_raw(D.seats[i].addr, T_DATA, src, dest, 0, link_ack(&D.seats[i].link), data, len);
++        }
++    } else if (D.has_link) {
++        send_raw(D.link.addr, T_DATA, src, dest, 0, link_ack(&D.link), data, len);
++    }
++}
++
++static void drain_tx(void)
++{
++    uint8_t buf[2048];
++    for (;;) {
++        uint32_t r = nc_tx_take(buf);
++        if (!r) break;
++        int dest = (int)(r >> 16), len = (int)(r & 0xffff);
++        if (D.state == S_GAME) send_data(D.seat, dest, buf, len);
++    }
++}
++
++/* ---- host side ----------------------------------------------------------- */
++static void roster_bytes(uint8_t* b)        /* 4 + SEATS * 20 */
++{
++    memset(b, 0, 4 + SEATS * 20);
++    put32(b, D.session_id);
++    for (int i = 0; i < SEATS; i++) {
++        if (!D.roster[i].present) continue;
++        b[4 + i * 20] = 1; b[5 + i * 20] = D.roster[i].ready ? 1 : 0;
++        name_bytes(&b[8 + i * 20], D.roster[i].name);
++    }
++}
++
++static void read_roster(const uint8_t* p)
++{
++    for (int i = 0; i < SEATS; i++) {
++        const uint8_t* o = p + 4 + i * 20;
++        D.roster[i].present = o[0] != 0;
++        D.roster[i].ready = o[0] && o[1];
++        if (o[0]) name_str(D.roster[i].name, o + 4); else D.roster[i].name[0] = 0;
++    }
++    write_roster();
++}
++
++static int seats_used(void) { int n = 0; for (int i = 0; i < SEATS; i++) n += D.seats[i].used; return n; }
++
++static void advertise(void)
++{
++    if (D.seat != 0) return;
++    uint8_t* r = D.beacon; memset(r, 0, 32);
++    put32(r, D.lobby_id); put32(r + 4, get_f(F_GAME_ID));
++    uint32_t ver = get_f(F_GAME_VER); r[8] = (uint8_t)(ver >> 8); r[9] = (uint8_t)ver;
++    r[10] = (uint8_t)seats_used(); r[11] = (uint8_t)D.max_players; r[13] = D.state == S_GAME ? 1 : 0;
++    name_bytes(r + 16, D.name);
++    D.advertising = 1;
++}
++
++static void sync_roster(void)
++{
++    for (int i = 0; i < SEATS; i++) {
++        D.roster[i].present = D.seats[i].used;
++        D.roster[i].ready = D.seats[i].used && (i == 0 || D.seats[i].ready);
++        strcpy(D.roster[i].name, D.seats[i].used ? D.seats[i].name : "");
++    }
++    write_roster();
++    if (D.seat == 0) {
++        uint8_t p[4 + SEATS * 20]; roster_bytes(p);
++        for (int i = 1; i < SEATS; i++) if (D.seats[i].used) control(&D.seats[i].link, T_ROSTER, i, p, sizeof(p));
++        advertise();
++    }
++}
++
++static void drop_seat(int i)
++{
++    if (!D.seats[i].used) return;
++    logf_("seat %d (%s) left", i + 1, D.seats[i].name);
++    memset(&D.seats[i], 0, sizeof(D.seats[i]));
++    sync_roster();
++}
++
++static int seat_of(addr_t a) { for (int i = 0; i < SEATS; i++) if (D.seats[i].used && addr_eq(D.seats[i].addr, a)) return i; return -1; }
++
++static void host_join(addr_t from, const uint8_t* p, int len)
++{
++    if (len < 28) return;
++    uint32_t game_id = get32(p + 6); unsigned ver = (unsigned)p[10] << 8 | p[11];
++    char name[17]; name_str(name, p + 12);
++    int seat = seat_of(from);
++    if (seat < 0) {
++        uint8_t code = 0;
++        if (game_id != get_f(F_GAME_ID) || ver != get_f(F_GAME_VER)) code = E_VERSION_MISMATCH;
++        else if (D.state != S_HOSTING) code = E_BAD_STATE;
++        else {
++            for (int i = 1; i < D.max_players; i++) if (!D.seats[i].used) { seat = i; break; }
++            if (seat < 0) code = E_LOBBY_FULL;
++        }
++        if (code) { send_raw(from, T_JOIN_NAK, 0, 0xf, 0, 0, &code, 1); return; }
++        seat_t* s = &D.seats[seat];
++        memset(s, 0, sizeof(*s));
++        s->used = 1; s->addr = from; strcpy(s->name, name);
++        link_init(&s->link, from); s->link.last_heard = D.now;
++        logf_("seat %d joined: %s", seat + 1, name);
++    }
++    /* JOIN_ACK is not on the control channel: the guest repeats JOIN_REQ until it arrives. */
++    sync_roster();
++    uint8_t out[1 + 4 + SEATS * 20]; out[0] = (uint8_t)seat; roster_bytes(out + 1);
++    send_raw(from, T_JOIN_ACK, 0, seat, 0, 0, out, sizeof(out));
++}
++
++static void leave(void)
++{
++    if (D.seat == 0) {
++        for (int i = 1; i < SEATS; i++)
++            if (D.seats[i].used) send_raw(D.seats[i].addr, T_LEAVE, 0, 0xff, 0, link_ack(&D.seats[i].link), NULL, 0);
++    } else if (D.has_link) {
++        send_raw(D.link.addr, T_LEAVE, D.seat & 0xff, 0, 0, link_ack(&D.link), NULL, 0);
++    }
++    reset_session();
++}
++
++static void lose(const char* why)
++{
++    logf_("link lost (%s)", why);
++    reset_session();
++    D.state = S_ERROR;
++    fail(E_LINK_LOST);
++}
++
++/* ---- commands (section C) ------------------------------------------------ */
++static void command(int code, uint32_t a0)
++{
++    int st = D.state;
++    switch (code) {
++    case C_HOST:
++        if (st != S_IDLE) { set_f(F_RESULT, E_BAD_STATE); return; }
++        D.state = S_HOSTING; D.seat = 0;
++        D.max_players = a0 ? (int)a0 : SEATS;
++        if (D.max_players < 2) D.max_players = 2;
++        if (D.max_players > SEATS) D.max_players = SEATS;
++        D.lobby_id = ((uint32_t)rand() << 16) ^ (uint32_t)rand() ^ (uint32_t)now_ms(); D.session_id = D.lobby_id;
++        memset(D.seats, 0, sizeof(D.seats));
++        D.seats[0].used = 1; strcpy(D.seats[0].name, D.name); D.seats[0].ready = 1;
++        sync_roster();
++        logf_("hosting lobby NC64-%08X on UDP port %u", D.lobby_id, D.port);
++        set_f(F_RESULT, E_OK); return;
++    case C_SCAN: {
++        if (st != S_IDLE) { set_f(F_RESULT, E_BAD_STATE); return; }
++        D.state = S_SCANNING;
++        uint32_t t = a0 ? a0 : 1500; if (t < 200) t = 200; if (t > 10000) t = 10000;
++        D.cmd = code; D.cmd_until = D.now + t;
++        D.nlobbies = 0; D.probe_next = D.now;
++        return;
++    }
++    case C_JOIN: {
++        if (st != S_IDLE) { set_f(F_RESULT, E_BAD_STATE); return; }
++        if (a0 >= (uint32_t)D.nlobbies) { set_f(F_RESULT, E_NOT_FOUND); return; }
++        lobby_t* lb = &D.lobbies[a0];
++        D.state = S_JOINING;
++        link_init(&D.link, lb->addr); D.has_link = 1; D.link.last_heard = D.now;
++        D.cmd = code; D.cmd_until = D.now + 1000;
++        uint8_t* p = D.join_p;
++        memcpy(p, D.mac, 6); put32(p + 6, get_f(F_GAME_ID));
++        uint32_t ver = get_f(F_GAME_VER); p[10] = (uint8_t)(ver >> 8); p[11] = (uint8_t)ver;
++        name_bytes(p + 12, D.name);
++        send_raw(lb->addr, T_JOIN_REQ, 0xf, 0, 0, 0, p, 28);           /* repeated until answered */
++        D.join_pending = 1; D.join_addr = lb->addr; D.join_next = D.now + RESEND_MS;
++        return;
++    }
++    case C_READY: {
++        if (st != S_LOBBY) { set_f(F_RESULT, E_BAD_STATE); return; }
++        D.roster[D.seat].ready = a0 != 0;
++        uint8_t b = a0 ? 1 : 0;
++        control(&D.link, T_READY, 0, &b, 1);
++        set_f(F_RESULT, E_OK); return;
++    }
++    case C_START: {
++        if (D.seat != 0) { set_f(F_RESULT, E_NOT_HOST); return; }
++        if (st != S_HOSTING) { set_f(F_RESULT, E_BAD_STATE); return; }
++        int guests = 0, unready = 0;
++        for (int i = 1; i < SEATS; i++) if (D.seats[i].used) { guests++; if (!D.seats[i].ready) unready++; }
++        if (!guests || unready) { set_f(F_RESULT, E_BAD_STATE); return; }
++        D.state = S_GAME;
++        uint8_t sid[4]; put32(sid, D.session_id);
++        for (int i = 1; i < SEATS; i++) if (D.seats[i].used) control(&D.seats[i].link, T_START, 0, sid, 4);
++        advertise();
++        logf_("lobby started");
++        set_f(F_RESULT, E_OK); return;
++    }
++    case C_END_GAME:
++        if (D.seat != 0) { set_f(F_RESULT, E_NOT_HOST); return; }
++        if (st != S_GAME) { set_f(F_RESULT, E_BAD_STATE); return; }
++        D.state = S_HOSTING;
++        for (int i = 1; i < SEATS; i++) if (D.seats[i].used) { D.seats[i].ready = 0; control(&D.seats[i].link, T_END_GAME, i, NULL, 0); }
++        sync_roster(); advertise();
++        set_f(F_RESULT, E_OK); return;
++    case C_KICK:
++        if (D.seat != 0) { set_f(F_RESULT, E_NOT_HOST); return; }
++        if (a0 == 0 || a0 >= SEATS || !D.seats[a0].used) { set_f(F_RESULT, E_NOT_FOUND); return; }
++        control(&D.seats[a0].link, T_KICK, (int)a0, NULL, 0);
++        drop_seat((int)a0);
++        set_f(F_RESULT, E_OK); return;
++    case C_LEAVE:
++        if (st != S_IDLE) leave();
++        set_f(F_RESULT, E_OK); return;
++    case C_SET_NAME: {
++        uint8_t param[0x100]; nc_param_read(param);
++        char n[17]; name_str(n, param);
++        if (n[0]) strcpy(D.name, n);
++        set_f(F_RESULT, E_OK); return;
++    }
++    default:
++        set_f(F_RESULT, E_BAD_CMD); return;
++    }
++}
++
++/* ---- receiving ------------------------------------------------------------ */
++static void on_control(int type, const uint8_t* p, int len, int from_seat)
++{
++    if (D.seat == 0) {                          /* host hears from a guest */
++        if (!D.seats[from_seat].used) return;
++        if (type == T_READY) { D.seats[from_seat].ready = len > 0 && p[0]; sync_roster(); }
++        else if (type == T_LEAVE) drop_seat(from_seat);
++        return;
++    }
++    switch (type) {                             /* guest hears from the host */
++    case T_ROSTER: if (len >= 4 + SEATS * 20) read_roster(p); break;
++    case T_START: if (D.state == S_LOBBY) { D.state = S_GAME; logf_("lobby started"); } break;
++    case T_END_GAME: if (D.state == S_GAME) { D.state = S_LOBBY; D.roster[D.seat].ready = 0; } break;
++    case T_KICK: lose("kicked"); break;
++    case T_LEAVE: lose("host closed the lobby"); break;
++    }
++}
++
++static void on_beacon_packet(addr_t from, const uint8_t* b, int len)
++{
++    if (len == 5 && b[4] == 'P') {                              /* PROBE */
++        if (D.seat == 0 && D.advertising) {
++            uint8_t out[5 + 32]; memcpy(out, "NC64B", 5); memcpy(out + 5, D.beacon, 32);
++            udp_send_to(from, out, sizeof(out));
++        }
++        return;
++    }
++    if (len == 5 + 32 && b[4] == 'B' && D.cmd == C_SCAN) {        /* BEACON */
++        const uint8_t* r = b + 5;
++        if (get32(r + 4) != get_f(F_GAME_ID)) return;
++        for (int i = 0; i < D.nlobbies; i++) if (get32(D.lobbies[i].record) == get32(r)) return;   /* seen */
++        if (D.nlobbies >= MAX_LOBBIES) return;
++        lobby_t* lb = &D.lobbies[D.nlobbies++];
++        lb->addr = from; memcpy(lb->record, r, 32); lb->rssi = -45;
++    }
++}
++
++static void receive(addr_t from, const uint8_t* b, int blen)
++{
++    if (blen >= 5 && memcmp(b, "NC64", 4) == 0) { on_beacon_packet(from, b, blen); return; }
++    if (blen < HDR) return;
++    if ((b[0] << 8 | b[1]) != MAGIC || b[2] != PROTO) return;
++    int type = b[3], src = b[4], dst = b[5];
++    uint16_t seq = (uint16_t)(b[6] << 8 | b[7]), ack = (uint16_t)(b[8] << 8 | b[9]);
++    int len = b[10] << 8 | b[11];
++    if (HDR + len > blen) return;
++    const uint8_t* p = b + HDR;
++    (void)src;
++
++    /* ---- before a seat exists */
++    if (type == T_JOIN_REQ) { if (D.seat == 0) host_join(from, p, len); return; }
++    if (type == T_JOIN_ACK || type == T_JOIN_NAK) {
++        if (D.state != S_JOINING || !D.has_link || !addr_eq(from, D.link.addr)) return;
++        if (type == T_JOIN_NAK) { D.state = S_IDLE; D.has_link = 0; D.join_pending = 0; finish(len && p[0] ? p[0] : E_NOT_FOUND); return; }
++        if (len < 1 + 4 + SEATS * 20) return;
++        D.seat = p[0]; D.state = S_LOBBY; D.join_pending = 0;
++        D.session_id = get32(p + 1);
++        read_roster(p + 1);
++        D.link.last_heard = D.now;
++        logf_("joined as seat %d", D.seat + 1);
++        finish(E_OK);
++        return;
++    }
++    /* ---- from a known device */
++    link_t* l; int from_seat;
++    if (D.seat == 0) { from_seat = seat_of(from); if (from_seat <= 0) return; l = &D.seats[from_seat].link; }
++    else { if (!D.has_link || !addr_eq(from, D.link.addr) || D.state == S_JOINING) return; l = &D.link; from_seat = 0; }
++    l->last_heard = D.now;
++    {   /* drop acknowledged */
++        int k = 0;
++        for (int i = 0; i < l->nunacked; i++)
++            if (((uint16_t)(ack - l->unacked[i].seq)) >= 0x8000) l->unacked[k++] = l->unacked[i];
++        l->nunacked = k;
++    }
++    if (is_control(type) || type == T_LEAVE) {
++        if (type != T_LEAVE) {
++            if (seq != l->recv_next) { send_raw(from, T_ACK, D.seat & 0xff, from_seat, 0, link_ack(l), NULL, 0); return; }
++            l->recv_next++;
++            send_raw(from, T_ACK, D.seat & 0xff, from_seat, 0, link_ack(l), NULL, 0);
++        }
++        on_control(type, p, len, from_seat);
++        return;
++    }
++    switch (type) {
++    case T_PING: send_raw(from, T_PONG, D.seat & 0xff, from_seat, 0, link_ack(l), p, len); break;
++    case T_PONG:
++        if (len >= 4) {
++            uint32_t t = get32(p), rtt = (uint32_t)(uint64_t)D.now - t;
++            if (rtt < 60000) l->rtt = l->rtt ? l->rtt * 0.8 + rtt * 0.2 : rtt;
++        }
++        break;
++    case T_ACK: break;
++    case T_DATA:
++        if (D.state != S_GAME) break;
++        if (D.seat == 0) {
++            int s = from_seat;                      /* the host knows who sent it */
++            if (dst == 0 || dst == 0xff) deliver((uint32_t)s, p, len);
++            if (dst == 0xff) {
++                for (int i = 1; i < SEATS; i++)
++                    if (D.seats[i].used && i != s) send_raw(D.seats[i].addr, T_DATA, s, 0xff, 0, link_ack(&D.seats[i].link), p, len);
++            } else if (dst > 0 && dst < SEATS && D.seats[dst].used) {
++                send_raw(D.seats[dst].addr, T_DATA, s, dst, 0, link_ack(&D.seats[dst].link), p, len);
++            }
++        } else {
++            deliver((uint32_t)b[4], p, len);
++        }
++        break;
++    }
++}
++
++static void poll_socket(void)
++{
++    if (D.sock == NC_BAD_SOCK) return;
++    uint8_t b[2048];
++    for (int n = 0; n < 256; n++) {
++        struct sockaddr_in sa; socklen_t sl = sizeof(sa);
++        int r = (int)recvfrom(D.sock, (char*)b, sizeof(b), 0, (struct sockaddr*)&sa, &sl);
++        if (r <= 0) break;
++        addr_t from = { sa.sin_addr.s_addr, sa.sin_port };
++        receive(from, b, r);
++        publish();                    /* registers always match the state the game can see */
++    }
++}
++
++/* ---- timers -------------------------------------------------------------- */
++static void send_probes(void)
++{
++    static const uint8_t probe[5] = { 'N', 'C', '6', '4', 'P' };
++    for (int i = 0; i < NETCART_PORTS; i++) {
++        uint16_t port = htons((uint16_t)(D.cfg.port + i));
++        addr_t bc = { htonl(INADDR_BROADCAST), port }, lo = { htonl(INADDR_LOOPBACK), port };
++        udp_send_to(bc, probe, 5);
++        if (port != htons(D.port)) udp_send_to(lo, probe, 5);
++    }
++    for (int i = 0; i < D.cfg.npeers; i++) {
++        addr_t a = { D.cfg.peer_ip[i], htons(D.cfg.peer_port[i]) };
++        udp_send_to(a, probe, 5);
++    }
++}
++
++static void timers(void)
++{
++    double now = D.now;
++    if (D.cmd == C_SCAN) {
++        if (now >= D.probe_next) { D.probe_next = now + PROBE_MS; send_probes(); }
++        if (now >= D.cmd_until) {
++            uint8_t info[MAX_LOBBIES * 32]; memset(info, 0, sizeof(info));
++            for (int i = 0; i < D.nlobbies; i++) { memcpy(&info[i * 32], D.lobbies[i].record, 32); info[i * 32 + 12] = (uint8_t)(D.lobbies[i].rssi & 255); }
++            nc_info_write(0, info, sizeof(info));
++            set_f(F_LOBBY_COUNT, (uint32_t)D.nlobbies);
++            set_f(F_INFO_CHANGED, 1);
++            D.state = S_IDLE;
++            logf_("scan found %d lobb%s", D.nlobbies, D.nlobbies == 1 ? "y" : "ies");
++            finish(E_OK);
++        }
++    }
++    if (D.cmd == C_JOIN) {
++        if (now >= D.cmd_until) { D.state = S_IDLE; D.has_link = 0; D.join_pending = 0; finish(E_TIMEOUT); }
++        else if (D.join_pending && now >= D.join_next) {
++            D.join_next = now + RESEND_MS;
++            send_raw(D.join_addr, T_JOIN_REQ, 0xf, 0, 0, 0, D.join_p, 28);
++        }
++    }
++    for (int i = 0; i < SEATS; i++) {
++        link_t* l;
++        if (D.seat == 0) { if (i == 0 || !D.seats[i].used) continue; l = &D.seats[i].link; }
++        else { if (i > 0 || !D.has_link || D.state == S_JOINING) break; l = &D.link; }
++        if (now - l->last_heard > DEAD_MS) {
++            if (D.seat == 0) { drop_seat(i); continue; }
++            lose("host silent for 3 s"); return;
++        }
++        int dropped = 0;
++        for (int k = 0; k < l->nunacked; k++) {
++            umsg_t* u = &l->unacked[k];
++            if (now < u->next) continue;
++            if (u->tries >= RESEND_TRIES) {
++                if (D.seat == 0) { drop_seat(i); dropped = 1; break; }
++                lose("no acknowledgement"); return;
++            }
++            u->tries++; u->next = now + RESEND_MS;
++            send_raw(l->addr, u->type, D.seat & 0xff, u->dst, u->seq, link_ack(l), u->payload, u->len);
++        }
++        if (dropped) continue;
++        if (now - l->last_ping >= PING_MS) {
++            l->last_ping = now;
++            uint8_t t[4]; put32(t, (uint32_t)(uint64_t)now);
++            send_raw(l->addr, T_PING, D.seat & 0xff, i, 0, link_ack(l), t, 4);
++        }
++    }
++}
++
++/* ---- the frontend's calls --------------------------------------------- */
++int netcart_esp32_start(const struct netcart_config* cfg, netcart_log_fn log)
++{
++    if (D.running) netcart_esp32_stop();
++    memset(&D, 0, sizeof(D));
++    D.sock = NC_BAD_SOCK;
++    D.log = log;
++    D.cfg = *cfg;
++    if (!D.cfg.port) D.cfg.port = NETCART_DEFAULT_PORT;
++    reset_session();
++    if (!cfg->enabled) { nc_enable(0); return 1; }
++    srand((unsigned)now_ms());
++    for (int i = 0; i < 6; i++) D.mac[i] = (uint8_t)(rand() >> 4);
++    D.mac[0] = (uint8_t)((D.mac[0] & 0xfe) | 0x02);              /* locally administered */
++    if (cfg->name[0]) snprintf(D.name, sizeof(D.name), "%s", cfg->name);
++    else snprintf(D.name, sizeof(D.name), "NETCART-%02X%02X", D.mac[4], D.mac[5]);
++    if (!udp_open(D.cfg.port)) {
++        logf_("no free UDP port from %u to %u: NetCart offline", D.cfg.port, D.cfg.port + NETCART_PORTS - 1);
++        nc_enable(0);
++        return 0;
++    }
++    D.running = 1;
++    nc_enable(1);                                               /* the cart is plugged in */
++    logf_("NetCart ready as \"%s\" on UDP port %u", D.name, D.port);
++    return 1;
++}
++
++void netcart_esp32_stop(void)
++{
++    if (!D.running) return;
++    if (D.state != S_IDLE) leave();
++    nc_enable(0);
++    udp_close();
++    D.running = 0;
++}
++
++void netcart_esp32_tick(void)
++{
++    if (!D.running) return;
++    D.now = now_ms();
++    uint32_t ev = nc_events();
++    if (ev & (EV_RESET | EV_LOCK)) {
++        if (get_f(F_LOCKED) || (ev & EV_RESET)) { if (D.state != S_IDLE) leave(); nc_rx_clear(); D.rx_count = 0; }
++    }
++    if ((ev & EV_CTRL) && D.state == S_ERROR) { D.state = S_IDLE; memset(D.roster, 0, sizeof(D.roster)); }
++    if (ev & EV_CMD) command((int)get_f(F_CMD), get_f(F_ARG0));
++    poll_socket();
++    drain_tx();
++    timers();
++    refill_rx();
++    publish();
++}
++
++static int parse_host(const char* s, uint32_t* ip, uint16_t* port)
++{
++    char h[128]; unsigned p = NETCART_DEFAULT_PORT;
++    snprintf(h, sizeof(h), "%s", s);
++    char* c = strrchr(h, ':');
++    if (c) { *c = 0; p = (unsigned)atoi(c + 1); if (!p || p > 65535) return 0; }
++    struct addrinfo hints, *res = NULL;
++    memset(&hints, 0, sizeof(hints)); hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
++    if (getaddrinfo(h, NULL, &hints, &res) || !res) return 0;
++    *ip = ((struct sockaddr_in*)res->ai_addr)->sin_addr.s_addr;
++    freeaddrinfo(res);
++    *port = (uint16_t)p;
++    return 1;
++}
++
++void netcart_esp32_read_config(const char* path, struct netcart_config* cfg)
++{
++    FILE* f = fopen(path, "r");
++    if (!f) return;
++#ifdef _WIN32
++    WSADATA w; WSAStartup(MAKEWORD(2, 2), &w);                  /* for getaddrinfo */
++#endif
++    char line[256];
++    while (fgets(line, sizeof(line), f)) {
++        char* s = line;
++        while (*s == ' ' || *s == '\t') s++;
++        char* e = s + strlen(s);
++        while (e > s && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
++        if (!*s || *s == '#' || *s == ';') continue;
++        if (!strncmp(s, "name=", 5)) snprintf(cfg->name, sizeof(cfg->name), "%s", s + 5);
++        else if (!strncmp(s, "port=", 5)) { int p = atoi(s + 5); if (p > 0 && p < 65536 - NETCART_PORTS) cfg->port = (uint16_t)p; }
++        else if (!strncmp(s, "host=", 5) && cfg->npeers < NETCART_MAX_PEERS) {
++            if (parse_host(s + 5, &cfg->peer_ip[cfg->npeers], &cfg->peer_port[cfg->npeers])) cfg->npeers++;
++        }
++    }
++#ifdef _WIN32
++    WSACleanup();
++#endif
++    fclose(f);
++}
+diff --git a/mupen64plus-core/src/device/cart/netcart_esp32.h b/mupen64plus-core/src/device/cart/netcart_esp32.h
+new file mode 100644
+index 0000000..8b191ad
+--- /dev/null
++++ b/mupen64plus-core/src/device/cart/netcart_esp32.h
+@@ -0,0 +1,42 @@
++/*
++ * NetCart reference model: the network side (the ESP32-S3 in the real
++ * device), in C for native libretro builds such as RetroArch. It is a port
++ * of emu/netcart-esp32.js with a real UDP medium in place of the in-process
++ * test radio (emu/air.js), so consoles on different machines can play.
++ *
++ * It talks to the bus side (netcart_dev.c) only through the nc_* functions,
++ * the way the real ESP32 talks to the FPGA over SPI. The frontend calls
++ * netcart_esp32_tick() once per emulated frame.
++ *
++ * Reference emulator only. Built with HAVE_NETCART_REF=1.
++ */
++#ifndef M64P_DEVICE_CART_NETCART_ESP32_H
++#define M64P_DEVICE_CART_NETCART_ESP32_H
++
++#include <stdint.h>
++
++#define NETCART_DEFAULT_PORT 6464   /* the first of 8 ports a NetCart tries */
++#define NETCART_PORTS        8
++#define NETCART_MAX_PEERS    8      /* extra addresses to look for lobbies at */
++
++struct netcart_config {
++    int enabled;                    /* a NetCart is plugged in */
++    char name[17];                  /* player name shown in lobbies, "" for automatic */
++    uint16_t port;                  /* first UDP port to try */
++    int npeers;                     /* hosts outside the LAN to look for lobbies at */
++    uint32_t peer_ip[NETCART_MAX_PEERS];      /* network byte order */
++    uint16_t peer_port[NETCART_MAX_PEERS];    /* host byte order */
++};
++
++typedef void (*netcart_log_fn)(const char* msg);
++
++/* Plug the NetCart in (or out) with this configuration; opens the socket. */
++int  netcart_esp32_start(const struct netcart_config* cfg, netcart_log_fn log);
++/* Leave any lobby and close the socket. */
++void netcart_esp32_stop(void);
++/* Once per emulated frame, after the frame has run. */
++void netcart_esp32_tick(void);
++/* Parse "name=..." and "host=ip[:port]" lines from a text file into cfg. */
++void netcart_esp32_read_config(const char* path, struct netcart_config* cfg);
++
++#endif
+diff --git a/mupen64plus-core/src/device/device.c b/mupen64plus-core/src/device/device.c
+index ebc61f2..15ae5d8 100644
+--- a/mupen64plus-core/src/device/device.c
++++ b/mupen64plus-core/src/device/device.c
+@@ -63,6 +63,13 @@ static void get_pi_dma_handler(struct cart* cart, struct dd_controller* dd, uint
+     } while(0)
+ 
+     if (address >= MM_CART_ROM) {
++#ifdef HAVE_NETCART_REF
++        if ((address & ~NC_MASK) == NC_BASE) {
++            /* 0x1fe00000 - 0x1fe0ffff : NetCart window */
++            RW(netcart_dev_instance(), netcart_dev);
++        }
++        else
++#endif
+         if (address >= MM_CART_DOM3) {
+             /* 0x1fd00000 - 0x7fffffff : dom3 addr2, cart rom */
+             RW(cart, cart_dom3);
+@@ -269,6 +276,9 @@ void init_device(struct device* dev,
+         { A(MM_DD_ROM, 0x1ffffff), M64P_MEM_NOTHING, { NULL, RW(open_bus) }, { NULL, 0x1ffffff, 0 } },
+         { A(MM_DOM2_ADDR2, 0x1ffff), M64P_MEM_FLASHRAMSTAT, { &dev->cart, RW(cart_dom2) }, { NULL, 0x1ffff, 0} },
+         { A(MM_IS_VIEWER, 0xfff), M64P_MEM_NOTHING, { &dev->is, RW(is_viewer) }, { NULL, 0xfff, 0 } },
++#ifdef HAVE_NETCART_REF
++        { A(NC_BASE, NC_MASK), M64P_MEM_NOTHING, { &dev->netcart, RW(netcart_dev) }, { NULL, NC_MASK, 0 } },
++#endif
+         { A(MM_CART_ROM, min(rom_size-1, 0xfbfffff)), M64P_MEM_ROM, { &dev->cart.cart_rom, RW(cart_rom) }, { NULL, rom_size-1, RETRO_MEMDESC_CONST } },
+         { A(MM_PIF_MEM, 0xffff), M64P_MEM_PIF, { &dev->pif, RW(pif_mem) }, { NULL, 0xffff, 0 } }
+     };
+@@ -358,6 +368,10 @@ void poweron_device(struct device* dev)
+     poweron_cart(&dev->cart);
+ 
+     poweron_is_viewer(&dev->is);
++#ifdef HAVE_NETCART_REF
++    dev->netcart.r4300 = &dev->r4300;
++    poweron_netcart_dev(&dev->netcart);
++#endif
+ 
+     /* poweron for controllers */
+     for(i = 0; i < GAME_CONTROLLERS_COUNT; ++i) {
+diff --git a/mupen64plus-core/src/device/device.h b/mupen64plus-core/src/device/device.h
+index cb000a7..741f9ee 100644
+--- a/mupen64plus-core/src/device/device.h
++++ b/mupen64plus-core/src/device/device.h
+@@ -27,6 +27,9 @@
+ 
+ #include "cart/cart.h"
+ #include "cart/is_viewer.h"
++#ifdef HAVE_NETCART_REF
++#include "cart/netcart_dev.h"
++#endif
+ #include "controllers/game_controller.h"
+ #include "controllers/paks/biopak.h"
+ #include "controllers/paks/mempak.h"
+@@ -101,6 +104,9 @@ struct device
+     struct rdram rdram;
+     struct memory mem;
+     struct is_viewer is;
++#ifdef HAVE_NETCART_REF
++    struct netcart_dev netcart;
++#endif
+ 
+     struct game_controller controllers[GAME_CONTROLLERS_COUNT];
+     struct biopak biopaks[GAME_CONTROLLERS_COUNT];
+diff --git a/mupen64plus-core/src/device/r4300/cached_interp.c b/mupen64plus-core/src/device/r4300/cached_interp.c
+index b46d99a..faed65f 100644
+--- a/mupen64plus-core/src/device/r4300/cached_interp.c
++++ b/mupen64plus-core/src/device/r4300/cached_interp.c
+@@ -290,8 +290,6 @@ void cached_interp_NOTCOMPILED2(void)
+ #define cached_interp_LDC2        cached_interp_RESERVED_COP2
+ #define cached_interp_DCTC2       cached_interp_RESERVED_COP2
+ #define cached_interp_LWC2        cached_interp_RESERVED_COP2
+-#define cached_interp_LLD         cached_interp_NI
+-#define cached_interp_SCD         cached_interp_NI
+ #define cached_interp_SDC2        cached_interp_RESERVED_COP2
+ #define cached_interp_SWC2        cached_interp_RESERVED_COP2
+ #define cached_interp_JR_IDLE     cached_interp_NI
+@@ -493,6 +491,7 @@ enum r4300_opcode r4300_decode(struct precomp_instr* inst, struct r4300_core* r4
+     case R4300_OP_LWU:
+     case R4300_OP_ORI:
+     case R4300_OP_SC:
++    case R4300_OP_SCD:
+     case R4300_OP_SLTI:
+     case R4300_OP_SLTIU:
+     case R4300_OP_XORI:
+@@ -648,7 +647,6 @@ enum r4300_opcode r4300_decode(struct precomp_instr* inst, struct r4300_core* r4
+     case R4300_OP_LDC2:
+     case R4300_OP_LWC2:
+     case R4300_OP_SB:
+-    case R4300_OP_SCD:
+     case R4300_OP_SD:
+     case R4300_OP_SDC2:
+     case R4300_OP_SDL:
+diff --git a/mupen64plus-core/src/device/r4300/cp0.c b/mupen64plus-core/src/device/r4300/cp0.c
+index 019d377..8d5026c 100644
+--- a/mupen64plus-core/src/device/r4300/cp0.c
++++ b/mupen64plus-core/src/device/r4300/cp0.c
+@@ -128,7 +128,7 @@ int check_cop1_unusable(struct r4300_core* r4300)
+ 
+     if (!(cp0_regs[CP0_STATUS_REG] & CP0_STATUS_CU1))
+     {
+-        cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_CPU | CP0_CAUSE_CE1;
++        cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_CPU | CP0_CAUSE_CE1;
+         exception_general(r4300);
+         return 1;
+     }
+@@ -141,7 +141,7 @@ int check_cop2_unusable(struct r4300_core* r4300)
+ 
+     if (!(cp0_regs[CP0_STATUS_REG] & CP0_STATUS_CU2))
+     {
+-        cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_CPU | CP0_CAUSE_CE2;
++        cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_CPU | CP0_CAUSE_CE2;
+         exception_general(r4300);
+         return 1;
+     }
+@@ -220,9 +220,9 @@ void TLB_refill_exception(struct r4300_core* r4300, uint32_t address, int w)
+         cp0_update_count(r4300);
+     }
+ 
+-    cp0_regs[CP0_CAUSE_REG] = (w == 1)
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | ((w == 1)
+         ? CP0_CAUSE_EXCCODE_TLBS
+-        : CP0_CAUSE_EXCCODE_TLBL;
++        : CP0_CAUSE_EXCCODE_TLBL);
+ 
+     cp0_regs[CP0_BADVADDR_REG] = address;
+     cp0_regs[CP0_CONTEXT_REG] = (cp0_regs[CP0_CONTEXT_REG] & UINT32_C(0xFF80000F))
+diff --git a/mupen64plus-core/src/device/r4300/interrupt.c b/mupen64plus-core/src/device/r4300/interrupt.c
+index 9c81a18..7cd21c0 100644
+--- a/mupen64plus-core/src/device/r4300/interrupt.c
++++ b/mupen64plus-core/src/device/r4300/interrupt.c
+@@ -340,7 +340,10 @@ void r4300_check_interrupt(struct r4300_core* r4300, uint32_t cause_ip, int set_
+     int* cp0_cycle_count = r4300_cp0_cycle_count(&r4300->cp0);
+ 
+     if (set_cause) {
+-        cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] | cause_ip) & ~CP0_CAUSE_EXCCODE_MASK;
++        /* Only the IP bits change here. ExcCode changes when an exception is
++         * taken: clearing it now would make an exception handler that reads
++         * Cause after writing SR (as libdragon's does) see an interrupt. */
++        cp0_regs[CP0_CAUSE_REG] |= cause_ip;
+     }
+     else {
+         cp0_regs[CP0_CAUSE_REG] &= ~cause_ip;
+@@ -380,7 +383,7 @@ void r4300_check_interrupt(struct r4300_core* r4300, uint32_t cause_ip, int set_
+ void raise_maskable_interrupt(struct r4300_core* r4300, uint32_t cause_ip)
+ {
+     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
+-    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] | cause_ip) & ~CP0_CAUSE_EXCCODE_MASK;
++    cp0_regs[CP0_CAUSE_REG] |= cause_ip;
+ 
+     if (!(cp0_regs[CP0_STATUS_REG] & cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00))) {
+         return;
+@@ -390,6 +393,7 @@ void raise_maskable_interrupt(struct r4300_core* r4300, uint32_t cause_ip)
+         return;
+     }
+ 
++    cp0_regs[CP0_CAUSE_REG] &= ~CP0_CAUSE_EXCCODE_MASK;  /* ExcCode 0: interrupt */
+     exception_general(r4300);
+ }
+ 
+@@ -413,7 +417,19 @@ void compare_int_handler(void* opaque)
+ 
+ void check_int_handler(void* opaque)
+ {
+-    exception_general((struct r4300_core*)opaque);
++    struct r4300_core* r4300 = (struct r4300_core*)opaque;
++    uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
++
++    /* The event was queued when the interrupt became pending; by now the CPU
++     * may have disabled interrupts or entered another exception handler.
++     * Taking it anyway would nest an interrupt inside a handler. */
++    if ((cp0_regs[CP0_STATUS_REG] & (CP0_STATUS_IE | CP0_STATUS_EXL | CP0_STATUS_ERL)) != CP0_STATUS_IE)
++        return;
++    if (!(cp0_regs[CP0_STATUS_REG] & cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)))
++        return;
++
++    cp0_regs[CP0_CAUSE_REG] &= ~CP0_CAUSE_EXCCODE_MASK;  /* ExcCode 0: interrupt */
++    exception_general(r4300);
+ }
+ 
+ /* Special interrupt is a fake interrupt which porpose is
+diff --git a/mupen64plus-core/src/device/r4300/mips_instructions.def b/mupen64plus-core/src/device/r4300/mips_instructions.def
+index c3a4acf..1742644 100644
+--- a/mupen64plus-core/src/device/r4300/mips_instructions.def
++++ b/mupen64plus-core/src/device/r4300/mips_instructions.def
+@@ -119,7 +119,7 @@ DECLARE_INSTRUCTION(RESERVED)
+ 
+     DebugMessage(M64MSG_ERROR, "reserved opcode: %" PRIX32 ":%" PRIX32, PCADDR, *fast_mem_access(r4300, PCADDR));
+ 
+-    cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_RI;
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_RI;
+     exception_general(r4300);
+ }
+ 
+@@ -131,7 +131,7 @@ DECLARE_INSTRUCTION(RESERVED_COP2)
+ 
+     if (check_cop2_unusable(r4300)) { return; }
+ 
+-    cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_RI | CP0_CAUSE_CE2;
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_RI | CP0_CAUSE_CE2;
+     exception_general(r4300);
+ }
+ 
+@@ -142,7 +142,7 @@ DECLARE_INSTRUCTION(BREAK)
+     DECLARE_R4300
+     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
+ 
+-    cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_BP;
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_BP;
+     exception_general(r4300);
+ }
+ 
+@@ -151,7 +151,7 @@ DECLARE_INSTRUCTION(BREAK)
+ DECLARE_INSTRUCTION(LB)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     uint32_t value;
+@@ -165,7 +165,7 @@ DECLARE_INSTRUCTION(LB)
+ DECLARE_INSTRUCTION(LBU)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     uint32_t value;
+@@ -179,7 +179,7 @@ DECLARE_INSTRUCTION(LBU)
+ DECLARE_INSTRUCTION(LH)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     uint32_t value;
+@@ -193,7 +193,7 @@ DECLARE_INSTRUCTION(LH)
+ DECLARE_INSTRUCTION(LHU)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     uint32_t value;
+@@ -207,7 +207,7 @@ DECLARE_INSTRUCTION(LHU)
+ DECLARE_INSTRUCTION(LL)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     uint32_t value;
+@@ -218,10 +218,22 @@ DECLARE_INSTRUCTION(LL)
+     }
+ }
+ 
++DECLARE_INSTRUCTION(LLD)
++{
++    DECLARE_R4300
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
++    int64_t *lsrtp = &irt;
++    ADD_TO_PC(1);
++
++    if (r4300_read_aligned_dword(r4300, lsaddr, (uint64_t*)lsrtp)) {
++        r4300->llbit = 1;
++    }
++}
++
+ DECLARE_INSTRUCTION(LW)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     uint32_t value;
+@@ -234,7 +246,7 @@ DECLARE_INSTRUCTION(LW)
+ DECLARE_INSTRUCTION(LWU)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -248,7 +260,7 @@ DECLARE_INSTRUCTION(LWU)
+ DECLARE_INSTRUCTION(LWL)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -265,7 +277,7 @@ DECLARE_INSTRUCTION(LWL)
+ DECLARE_INSTRUCTION(LWR)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -284,7 +296,7 @@ DECLARE_INSTRUCTION(LWR)
+ DECLARE_INSTRUCTION(LD)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -294,7 +306,7 @@ DECLARE_INSTRUCTION(LD)
+ DECLARE_INSTRUCTION(LDL)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -311,7 +323,7 @@ DECLARE_INSTRUCTION(LDL)
+ DECLARE_INSTRUCTION(LDR)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -332,7 +344,7 @@ DECLARE_INSTRUCTION(LDR)
+ DECLARE_INSTRUCTION(SB)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     unsigned int shift = bshift(lsaddr);
+@@ -343,7 +355,7 @@ DECLARE_INSTRUCTION(SB)
+ DECLARE_INSTRUCTION(SH)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+     unsigned int shift = hshift(lsaddr);
+@@ -354,7 +366,7 @@ DECLARE_INSTRUCTION(SH)
+ DECLARE_INSTRUCTION(SC)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -371,10 +383,30 @@ DECLARE_INSTRUCTION(SC)
+     }
+ }
+ 
++DECLARE_INSTRUCTION(SCD)
++{
++    DECLARE_R4300
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
++    int64_t *lsrtp = &irt;
++    ADD_TO_PC(1);
++
++    if (r4300->llbit)
++    {
++        if (r4300_write_aligned_dword(r4300, lsaddr, (uint64_t)*lsrtp, ~UINT64_C(0))) {
++            r4300->llbit = 0;
++            *lsrtp = 1;
++        }
++    }
++    else
++    {
++        *lsrtp = 0;
++    }
++}
++
+ DECLARE_INSTRUCTION(SW)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -384,7 +416,7 @@ DECLARE_INSTRUCTION(SW)
+ DECLARE_INSTRUCTION(SWL)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -401,7 +433,7 @@ DECLARE_INSTRUCTION(SWL)
+ DECLARE_INSTRUCTION(SWR)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -416,7 +448,7 @@ DECLARE_INSTRUCTION(SWR)
+ DECLARE_INSTRUCTION(SD)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -426,7 +458,7 @@ DECLARE_INSTRUCTION(SD)
+ DECLARE_INSTRUCTION(SDL)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -443,7 +475,7 @@ DECLARE_INSTRUCTION(SDL)
+ DECLARE_INSTRUCTION(SDR)
+ {
+     DECLARE_R4300
+-    const uint32_t lsaddr = (uint32_t) irs32 + (uint32_t) iimmediate;
++    const uint32_t lsaddr = r4300_lsaddr((uint64_t)irs + (uint64_t)(int64_t)iimmediate);
+     int64_t *lsrtp = &irt;
+     ADD_TO_PC(1);
+ 
+@@ -1024,7 +1056,7 @@ DECLARE_INSTRUCTION(SYSCALL)
+     DECLARE_R4300
+     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
+ 
+-    cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_SYS;
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_SYS;
+     exception_general(r4300);
+ }
+ 
+@@ -1037,7 +1069,7 @@ DECLARE_INSTRUCTION(name) \
+     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0); \
+     if (cond) \
+     { \
+-        cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_TR; \
++        cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_TR; \
+         exception_general(r4300); \
+     } \
+     else \
+@@ -1534,7 +1566,7 @@ DECLARE_INSTRUCTION(DCFC1)
+     /* Unimplemented Operation */
+     (*r4300_cp1_fcr31(&r4300->cp1)) |= FCR31_CAUSE_UNIMPLOP_BIT;
+ 
+-    cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_FPE;
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_FPE;
+     exception_general(r4300);
+ }
+ 
+@@ -1580,7 +1612,7 @@ DECLARE_INSTRUCTION(DCTC1)
+     /* Unimplemented Operation */
+     (*r4300_cp1_fcr31(&r4300->cp1)) |= FCR31_CAUSE_UNIMPLOP_BIT;
+ 
+-    cp0_regs[CP0_CAUSE_REG] = CP0_CAUSE_EXCCODE_FPE;
++    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00)) | CP0_CAUSE_EXCCODE_FPE;
+     exception_general(r4300);
+ }
+ 
+diff --git a/mupen64plus-core/src/device/r4300/pure_interp.c b/mupen64plus-core/src/device/r4300/pure_interp.c
+index db5a596..9f673ab 100644
+--- a/mupen64plus-core/src/device/r4300/pure_interp.c
++++ b/mupen64plus-core/src/device/r4300/pure_interp.c
+@@ -727,8 +727,9 @@ void InterpretOpcode(struct r4300_core* r4300)
+ 		else                NOP(r4300, 0);
+ 		break;
+ 	case 49: LWC1(r4300, op); break;
+-	case 52: /* Major opcode 52: LLD (Not implemented) */
+-		NI(r4300, op);
++	case 52: /* Major opcode 52: LLD */
++		if (RT_OF(op) != 0) LLD(r4300, op);
++		else                NOP(r4300, 0);
+ 		break;
+ 	case 53: LDC1(r4300, op); break;
+ 	case 55: /* Major opcode 55: LD */
+@@ -740,8 +741,9 @@ void InterpretOpcode(struct r4300_core* r4300)
+ 		else                NOP(r4300, 0);
+ 		break;
+ 	case 57: SWC1(r4300, op); break;
+-	case 60: /* Major opcode 60: SCD (Not implemented) */
+-		NI(r4300, op);
++	case 60: /* Major opcode 60: SCD */
++		if (RT_OF(op) != 0) SCD(r4300, op);
++		else                NOP(r4300, 0);
+ 		break;
+ 	case 61: SDC1(r4300, op); break;
+ 	case 63: SD(r4300, op); break;
+diff --git a/mupen64plus-core/src/device/r4300/r4300_core.c b/mupen64plus-core/src/device/r4300/r4300_core.c
+index 76e9f50..6aef28b 100644
+--- a/mupen64plus-core/src/device/r4300/r4300_core.c
++++ b/mupen64plus-core/src/device/r4300/r4300_core.c
+@@ -35,6 +35,8 @@
+ #include "debugger/dbg_debugger.h"
+ #endif
+ #include "main/main.h"
++#include "device/rcp/mi/mi_controller.h"
++#include "device/rdram/rdram.h"
+ 
+ #include <stdlib.h>
+ #include <string.h>
+@@ -347,6 +349,38 @@ int r4300_read_aligned_dword(struct r4300_core* r4300, uint32_t address, uint64_
+     return 1;
+ }
+ 
++/* MI repeat mode ("init mode"): after MI_MODE is written with the set-init
++ * bit (0x100) and a length L-1 in bits 0-6, the next CPU write to RDRAM is
++ * repeated over L bytes. libdragon's fast memset (mi_memset.S) relies on it. */
++static int mi_repeat_write(struct r4300_core* r4300, uint32_t address,
++                           const struct mem_handler* handler,
++                           uint64_t value, uint64_t mask, unsigned size)
++{
++    uint32_t* mode = &r4300->mi->regs[MI_INIT_MODE_REG];
++    if (!(*mode & 0x80) || address >= RDRAM_MAX_SIZE)
++        return 0;
++
++    unsigned len = (*mode & 0x7f) + 1;
++    *mode &= ~UINT32_C(0x80);
++    invalidate_r4300_cached_code(r4300, 0x80000000 | address, len);
++    invalidate_r4300_cached_code(r4300, 0xa0000000 | address, len);
++
++    for (unsigned off = 0; off < len; off += 4) {
++        uint32_t word, wmask;
++        if (size == 8) {
++            word  = (off & 4) ? (uint32_t)value : (uint32_t)(value >> 32);
++            wmask = (off & 4) ? (uint32_t)mask  : (uint32_t)(mask >> 32);
++        } else {
++            word = (uint32_t)value;
++            wmask = (uint32_t)mask;
++        }
++        if (len - off < 4)  /* trailing partial word: big-endian top bytes */
++            wmask &= ~UINT32_C(0) << (8 * (4 - (len - off)));
++        mem_write32(handler, address + off, word, wmask);
++    }
++    return 1;
++}
++
+ /* Write aligned word to memory.
+  * address may not be word-aligned for byte or hword accesses.
+  * Alignment is taken care of when calling mem handler.
+@@ -368,7 +402,10 @@ int r4300_write_aligned_word(struct r4300_core* r4300, uint32_t address, uint32_
+ 
+     address &= UINT32_C(0x1ffffffc);
+ 
+-    mem_write32(mem_get_handler(r4300->mem, address), address & ~UINT32_C(3), value, mask);
++    const struct mem_handler* handler = mem_get_handler(r4300->mem, address);
++    if (mi_repeat_write(r4300, address, handler, value, mask, 4))
++        return 1;
++    mem_write32(handler, address & ~UINT32_C(3), value, mask);
+ 
+     return 1;
+ }
+@@ -399,6 +436,8 @@ int r4300_write_aligned_dword(struct r4300_core* r4300, uint32_t address, uint64
+     address &= UINT32_C(0x1ffffffc);
+ 
+     const struct mem_handler* handler = mem_get_handler(r4300->mem, address);
++    if (mi_repeat_write(r4300, address, handler, value, mask, 8))
++        return 1;
+     mem_write32(handler, address + 0, value >> 32,      mask >> 32);
+     mem_write32(handler, address + 4, (uint32_t) value, (uint32_t) mask      );
+ 
+diff --git a/mupen64plus-core/src/device/r4300/r4300_core.h b/mupen64plus-core/src/device/r4300/r4300_core.h
+index bce19d2..165f9fc 100644
+--- a/mupen64plus-core/src/device/r4300/r4300_core.h
++++ b/mupen64plus-core/src/device/r4300/r4300_core.h
+@@ -235,6 +235,20 @@ unsigned int get_r4300_emumode(struct r4300_core* r4300);
+  * Useful for getting fast access to a zone with executable code. */
+ uint32_t *fast_mem_access(struct r4300_core* r4300, uint32_t address);
+ 
++/* Load/store effective address. Addresses are 32-bit in this core, except
++ * that 64-bit XKPHYS addresses (bits 63:62 = 10, as libdragon uses for
++ * uncached access to the PI bus: 0x9000000000000000 | physical) are folded
++ * onto KSEG1 (uncached) or KSEG0 (cached) when the physical address fits. */
++static inline uint32_t r4300_lsaddr(uint64_t addr)
++{
++    if ((addr >> 62) == 2) {
++        uint64_t pa = addr & UINT64_C(0xffffffff);
++        if (pa < UINT64_C(0x20000000))
++            return (uint32_t)pa | (((addr >> 59) & 7) == 2 ? UINT32_C(0xa0000000) : UINT32_C(0x80000000));
++    }
++    return (uint32_t)addr;
++}
++
+ int r4300_read_aligned_word(struct r4300_core* r4300, uint32_t address, uint32_t* value);
+ int r4300_read_aligned_dword(struct r4300_core* r4300, uint32_t address, uint64_t* value);
+ int r4300_write_aligned_word(struct r4300_core* r4300, uint32_t address, uint32_t value, uint32_t mask);
+diff --git a/mupen64plus-core/src/device/rcp/rdp/rdp_core.c b/mupen64plus-core/src/device/rcp/rdp/rdp_core.c
+index 3063aa1..19e357b 100644
+--- a/mupen64plus-core/src/device/rcp/rdp/rdp_core.c
++++ b/mupen64plus-core/src/device/rcp/rdp/rdp_core.c
+@@ -27,6 +27,7 @@
+ #include "device/rcp/mi/mi_controller.h"
+ #include "device/rcp/rsp/rsp_core.h"
+ #include "plugin/plugin.h"
++#include "mupen64plus-next_common.h"
+ 
+ static void update_dpc_status(struct rdp_core* dp, uint32_t w)
+ {
+@@ -111,15 +112,31 @@ void write_dpc_regs(void* opaque, uint32_t address, uint32_t value, uint32_t mas
+     switch(reg)
+     {
+     case DPC_START_REG:
++        dp->dpc_regs[DPC_START_REG] &= UINT32_C(0x00fffff8); /* the RDP decodes 24 address bits */
+         dp->dpc_regs[DPC_CURRENT_REG] = dp->dpc_regs[DPC_START_REG];
+         break;
+     case DPC_END_REG:
++    {
++        /* The low-level RDP plugins (Angrylion, paraLLEl) set MI_INTR_DP
++         * themselves when they process a SYNC_FULL, which is when real
++         * hardware raises the DP interrupt. Raise it only then for them:
++         * libdragon writes DPC_END many times per frame and treats any other
++         * DP interrupt as an error. GLideN64 does not report it, so keep
++         * raising it on every list for that plugin. */
++        dp->dpc_regs[DPC_END_REG] &= UINT32_C(0x00fffff8);
++        uint32_t pending = dp->mi->regs[MI_INTR_REG] & MI_INTR_DP;
++        int lle = (current_rdp_type == RDP_PLUGIN_ANGRYLION || current_rdp_type == RDP_PLUGIN_PARALLEL);
++        dp->mi->regs[MI_INTR_REG] &= ~MI_INTR_DP;
+         unprotect_framebuffers(&dp->fb);
+         gfx.processRDPList();
+         protect_framebuffers(&dp->fb);
+-        signal_rcp_interrupt(dp->mi, MI_INTR_DP);
++        uint32_t reported = dp->mi->regs[MI_INTR_REG] & MI_INTR_DP;
++        dp->mi->regs[MI_INTR_REG] |= pending;
++        if (reported || !lle)
++            signal_rcp_interrupt(dp->mi, MI_INTR_DP);
+         break;
+     }
++    }
+ }
+ 
+ 
+diff --git a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
+index 99767bc..f00976c 100644
+--- a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
++++ b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
+@@ -143,8 +143,13 @@ static void fifo_pop(struct rsp_core* sp)
+     }
+ }
+ 
++#include <stdio.h>
++#include <stdlib.h>
++static int rspdbg = -1;
++#define RSPDBG(...) do { if (rspdbg < 0) rspdbg = getenv("NC_RSPLOG") != NULL; if (rspdbg) fprintf(stderr, __VA_ARGS__); } while (0)
+ static void update_sp_status(struct rsp_core* sp, uint32_t w)
+ {
++    RSPDBG("W %08x st %08x lk %u ev %d\n", w, sp->regs[SP_STATUS_REG], sp->rsp_task_locked, get_event(&sp->mi->r4300->cp0.q, SP_INT) != NULL);
+     /* clear / set halt */
+     if ((w & 0x3) == 0x1) sp->regs[SP_STATUS_REG] &= ~SP_STATUS_HALT;
+     if ((w & 0x3) == 0x2) sp->regs[SP_STATUS_REG] |= SP_STATUS_HALT;
+@@ -231,6 +236,7 @@ void poweron_rsp(struct rsp_core* sp)
+     memset(sp->fifo, 0, SP_DMA_FIFO_SIZE*sizeof(struct sp_dma));
+ 
+     sp->rsp_task_locked = 0;
++    sp->pending_irq = 0;
+     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
+     sp->regs[SP_STATUS_REG] = 1;
+     sp->regs[SP_RD_LEN_REG] = 0xff8;
+@@ -323,10 +329,19 @@ void write_rsp_regs2(void* opaque, uint32_t address, uint32_t value, uint32_t ma
+         masked_write(&sp->regs2[reg], value, mask);
+ }
+ 
++/* CPU cycles before a waiting RSP is resumed. */
++enum { RSP_RESUME_DELAY = 1500 };
++
+ void do_SP_Task(struct rsp_core* sp)
+ {
+     uint32_t save_pc = sp->regs2[SP_PC_REG] & ~0xfff;
+ 
++    /* A DP interrupt the RDP raises while the RSP runs (an LLE RSP writing
++     * DPC_END, an LLE RDP reaching SYNC_FULL) only sets MI_INTR_DP: deliver
++     * it after the run. Keep one that was already pending apart from it. */
++    uint32_t dp_pending = sp->mi->regs[MI_INTR_REG] & MI_INTR_DP;
++    sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_DP;
++
+     uint32_t sp_delay_time;
+ 
+     if (sp->mem[0xfc0/4] == 1)
+@@ -383,39 +398,77 @@ void do_SP_Task(struct rsp_core* sp)
+         sp_delay_time = 0;
+     }
+ 
++    if (sp->mi->regs[MI_INTR_REG] & MI_INTR_DP)
++    {
++        sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_DP;
++        if (sp->dp->dpc_regs[DPC_STATUS_REG] & DPC_STATUS_FREEZE) {
++            sp->dp->do_on_unfreeze |= DELAY_DP_INT;
++        } else if (!get_event(&sp->mi->r4300->cp0.q, DP_INT)) {
++            cp0_update_count(sp->mi->r4300);
++            add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 100);
++        }
++    }
++    sp->mi->regs[MI_INTR_REG] |= dp_pending;
++
++    /* An interrupt the RSP raised itself (LLE plugins set MI_INTR_SP for
++     * MTC0 SP_STATUS set-intr). It is delivered by the SP_INT event below. */
++    if (sp->mi->regs[MI_INTR_REG] & MI_INTR_SP)
++        sp->pending_irq = 1;
++
++    RSPDBG("R pc %03x->%03x st %08x mi %x fc0 %x\n", save_pc, sp->regs2[SP_PC_REG] & 0xfff, sp->regs[SP_STATUS_REG], sp->mi->regs[MI_INTR_REG], sp->mem[0xfc0/4]);
+     sp->rsp_task_locked = 0;
+     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
+     if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0)
+     {
++        /* The RSP stopped without halting: it is waiting on the CPU (an LLE
++         * plugin gives control back when it polls SP_STATUS), as libdragon's
++         * rspq does all the time. Resume it from the SP_INT event a little
++         * later instead of leaving it stopped until the CPU writes SP_STATUS. */
+         sp->rsp_task_locked = 1;
+         sp->mi->r4300->cp0.interrupt_unsafe_state |= INTR_UNSAFE_RSP;
+         sp->mi->regs[MI_INTR_REG] |= MI_INTR_SP;
++        if (!sp->pending_irq && sp_delay_time < RSP_RESUME_DELAY)
++            sp_delay_time = RSP_RESUME_DELAY;
+     }
+     if (sp->mi->regs[MI_INTR_REG] & MI_INTR_SP)
+     {
+         cp0_update_count(sp->mi->r4300);
+-        add_interrupt_event(&sp->mi->r4300->cp0, SP_INT, sp_delay_time);
++        if (!get_event(&sp->mi->r4300->cp0.q, SP_INT))
++            add_interrupt_event(&sp->mi->r4300->cp0, SP_INT, sp_delay_time);
+         sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_SP;
+-    }
+ 
+-    sp->regs[SP_STATUS_REG] &=
+-        ~(SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT);
++        /* the SP_INT event sets them again when the task "ends" */
++        sp->regs[SP_STATUS_REG] &=
++            ~(SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT);
++    }
++    /* else the RSP halted (BREAK) without asking for an interrupt: no event
++     * will come, so leave it halted rather than make it look busy forever. */
+ }
+ 
+ void rsp_interrupt_event(void* opaque)
+ {
+     struct rsp_core* sp = (struct rsp_core*)opaque;
+ 
++    int irq = sp->pending_irq;
++    sp->pending_irq = 0;
++    RSPDBG("E irq %d lk %u st %08x\n", irq, sp->rsp_task_locked, sp->regs[SP_STATUS_REG]);
++
+     if (!sp->rsp_task_locked)
+     {
+         sp->regs[SP_STATUS_REG] |=
+             SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT;
++        if ((sp->regs[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0)
++            irq = 1;
+     }
+ 
+-    if ((sp->regs[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0)
++    if (irq)
+     {
+         raise_rcp_interrupt(sp->mi, MI_INTR_SP);
+     }
++
++    /* Resume an RSP that stopped while waiting on the CPU. */
++    if (sp->rsp_task_locked && !(sp->regs[SP_STATUS_REG] & SP_STATUS_HALT))
++        do_SP_Task(sp);
+ }
+ 
+ void rsp_end_of_dma_event(void* opaque)
+diff --git a/mupen64plus-core/src/device/rcp/rsp/rsp_core.h b/mupen64plus-core/src/device/rcp/rsp/rsp_core.h
+index 7db6923..dad7629 100644
+--- a/mupen64plus-core/src/device/rcp/rsp/rsp_core.h
++++ b/mupen64plus-core/src/device/rcp/rsp/rsp_core.h
+@@ -97,6 +97,7 @@ struct rsp_core
+     uint32_t regs[SP_REGS_COUNT];
+     uint32_t regs2[SP_REGS2_COUNT];
+     uint32_t rsp_task_locked;
++    uint32_t pending_irq;  /* SP interrupt the RSP raised itself (MTC0 SP_STATUS set-intr) */
+ 
+     struct mi_controller* mi;
+     struct rdp_core* dp;
+diff --git a/mupen64plus-rsp-cxd4/su.c b/mupen64plus-rsp-cxd4/su.c
+index 96613ac..9b5c980 100644
+--- a/mupen64plus-rsp-cxd4/su.c
++++ b/mupen64plus-rsp-cxd4/su.c
+@@ -143,7 +143,7 @@ static void MT_SP_RESERVED(unsigned int rt)
+ }
+ static void MT_CMD_START(unsigned int rt)
+ {
+-    const u32 source = SR[rt] & 0xFFFFFFF8ul; /* Funnelcube demo by marshallh */
++    const u32 source = SR[rt] & 0x00FFFFF8ul; /* the RDP decodes 24 address bits */ /* Funnelcube demo by marshallh */
+ 
+     if (GET_RCP_REG(DPC_BUFBUSY_REG)) /* lock hazards not implemented */
+         message("MTC0\nCMD_START");
+@@ -157,7 +157,7 @@ static void MT_CMD_END(unsigned int rt)
+ {
+     if (GET_RCP_REG(DPC_BUFBUSY_REG))
+         message("MTC0\nCMD_END"); /* This is just CA-related. */
+-    GET_RCP_REG(DPC_END_REG) = SR[rt] & 0xFFFFFFF8ul;
++    GET_RCP_REG(DPC_END_REG) = SR[rt] & 0x00FFFFF8ul;
+     if (GET_RSP_INFO(ProcessRdpList) == NULL) /* zilmar GFX #1.2 */
+         return;
+     GET_RSP_INFO(ProcessRdpList)();
+diff --git a/mupen64plus-rsp-paraLLEl/rsp/cp0.cpp b/mupen64plus-rsp-paraLLEl/rsp/cp0.cpp
+index 6647d58..dbf2701 100644
+--- a/mupen64plus-rsp-paraLLEl/rsp/cp0.cpp
++++ b/mupen64plus-rsp-paraLLEl/rsp/cp0.cpp
+@@ -263,14 +263,14 @@ extern "C"
+ 			fprintf(stderr, "CMD_START 0x%x\n", val & 0xfffffff8u);
+ #endif
+ 			*rsp->cp0.cr[CP0_REGISTER_CMD_START] = *rsp->cp0.cr[CP0_REGISTER_CMD_CURRENT] =
+-			    *rsp->cp0.cr[CP0_REGISTER_CMD_END] = val & 0xfffffff8u;
++			    *rsp->cp0.cr[CP0_REGISTER_CMD_END] = val & 0x00fffff8u; // the RDP decodes 24 address bits
+ 			break;
+ 
+ 		case CP0_REGISTER_CMD_END:
+ #ifdef INTENSE_DEBUG
+ 			fprintf(stderr, "CMD_END 0x%x\n", val & 0xfffffff8u);
+ #endif
+-			*rsp->cp0.cr[CP0_REGISTER_CMD_END] = val & 0xfffffff8u;
++			*rsp->cp0.cr[CP0_REGISTER_CMD_END] = val & 0x00fffff8u; // the RDP decodes 24 address bits
+ 
+ #ifdef PARALLEL_INTEGRATION
+ 			RSP::rsp.ProcessRdpList();
