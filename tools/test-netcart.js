@@ -9,7 +9,7 @@
 //
 // The consoles are driven through their controllers, like four players:
 // console 1 hosts from the menus, consoles 2-4 search, join and press READY,
-// everyone picks a ship and confirms, and the host starts the battle.
+// everyone picks a ship (A opens Ship Select, A again chooses and confirms), and the host starts the battle.
 // Time is emulated time: 60 frames = 1 second.
 "use strict";
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
@@ -96,7 +96,7 @@ function step(c, frame) {
     ["until", all4Ready, "sees 4 players, all ready"], ["wait", 20], ["shot", "4-lobby-ready"],
     ["press", BTN.START],
     ["until", everyone, "lobby started: battle setup"], ["wait", 30], ["shot", "5-setup"],
-    ["press", BTN.DOWN], ["press", BTN.A],
+    ["press", BTN.DOWN], ["press", BTN.A], ["wait", 30], ["shot", "5b-ship-select"], ["press", BTN.A],
     ["wait", 150], ["shot", "6-setup-confirmed"], ["press", BTN.START], ["say", "starts the battle"],
     ["wait", 600], ["shot", "7-battle"], ["wait", 600], ["shot", "8-battle"],
   ];
@@ -111,7 +111,7 @@ function step(c, frame) {
       ["until", (c) => c.esp.state === S.LOBBY, "joined"], ["wait", 30], ["shot", "x-lobby-guest"], ["press", BTN.A],
       ["until", everyone, "lobby started: battle setup"], ["wait", 40 + c.ci * 10],
       ...(c.ci === 3 ? [["press", BTN.DOWN], ["press", BTN.DOWN]] : [["press", BTN.UP]]),
-      ["press", BTN.A],
+      ["press", BTN.A], ["wait", 20], ["press", BTN.A],     // A opens ship select, A again chooses
     ];
   }
 
