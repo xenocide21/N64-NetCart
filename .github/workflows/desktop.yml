@@ -1,0 +1,45 @@
+name: NetCart Desktop
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "emu/netcart-esp32.js"
+      - "reference-emulator/dist/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+jobs:
+  network-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 4 consoles over real UDP through the hub
+        working-directory: desktop
+        run: node scripts/vendor.js && node test/net-4p.js vendor/core/n64.js ../tools/naval_net.z64 test-shots
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build installer and portable zip
+        working-directory: desktop
+        run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetCart-Desktop-Windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.zip
+          if-no-files-found: error

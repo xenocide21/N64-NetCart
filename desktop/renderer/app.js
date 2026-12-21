@@ -1,0 +1,266 @@
+// NetCart Desktop window: the launcher, the game screen and the menus.
+// The emulator runs in emu-worker.js; this file draws its frames, plays its
+// audio and sends it the controller state.
+"use strict";
+/* global host, NetCartInput */
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", "in game", "error"];
+
+let settings, paths, input;
+let worker = null, session = null;     // session: { mode, started, net... }
+let frame = null, audio = null, paused = false;
+const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
+
+// ---------------------------------------------------------------- launcher
+async function init() {
+  settings = await host.getSettings();
+  paths = await host.paths();
+  input = new NetCartInput.Input(settings.keys);
+  input.onMenu = () => { if (session && session.started) togglePause(); };
+
+  $("#version").textContent = `v${paths.version}`;
+  $("#rom").value = settings.rom || "";
+  $("#name").value = settings.name || "";
+  $("#port").value = settings.port || 6464;
+  $("#join-address").value = settings.joinAddress || "";
+  $("#volume").value = settings.volume;
+  $("#show-fps").checked = settings.showFps;
+
+  $("#controls-body").innerHTML = NetCartInput.HELP
+    .map(([a, k, g]) => `<tr><td>${a}</td><td>${k}</td><td>${g}</td></tr>`).join("");
+
+  const ips = await host.addresses();
+  const portNow = () => $("#port").value || 6464;
+  const showIps = () => {
+    $("#local-ips").innerHTML = ips.length
+      ? ips.map((a) => `<li title="${a.name}">${a.address}:${portNow()}</li>`).join("")
+      : "<li>no network found</li>";
+  };
+  showIps(); $("#port").addEventListener("input", showIps);
+  renderRecent();
+
+  $("#choose-rom").onclick = async () => {
+    const f = await host.chooseRom();
+    if (f) { $("#rom").value = f; await save({ rom: f }); }
+  };
+  $("#name").addEventListener("change", () => save({ name: $("#name").value.trim() }));
+  $$(".mode").forEach((b) => b.onclick = () => selectMode(b.dataset.mode));
+  $$(".go").forEach((b) => b.onclick = () => launch(b.dataset.go));
+  $("#join-address").addEventListener("keydown", (e) => { if (e.key === "Enter") launch("join"); });
+  $("#show-controls").onclick = () => { $("#controls").hidden = false; };
+  selectMode(settings.mode || "offline");
+
+  $("#pause").addEventListener("click", (e) => { if (e.target.id === "pause") togglePause(false); });
+  $$("[data-act]").forEach((b) => b.onclick = () => act(b.dataset.act));
+  $("#volume").addEventListener("input", () => {
+    settings.volume = +$("#volume").value;
+    if (audio) audio.node.port.postMessage({ volume: settings.volume });
+  });
+  $("#volume").addEventListener("change", () => save({ volume: settings.volume }));
+  $("#show-fps").addEventListener("change", () => save({ showFps: $("#show-fps").checked }));
+
+  addEventListener("keydown", (e) => {
+    if (e.code === "F11") { e.preventDefault(); host.fullscreen(); }
+    if (e.code === "Escape" && !$("#controls").hidden) { $("#controls").hidden = true; e.stopPropagation(); }
+  }, true);
+  addEventListener("resize", fit);
+  let hideT = 0;
+  $("#game").addEventListener("mousemove", () => {
+    $("#game").classList.add("cursor"); clearTimeout(hideT);
+    hideT = setTimeout(() => $("#game").classList.remove("cursor"), 1500);
+  });
+  requestAnimationFrame(tick);
+}
+
+async function save(part) { Object.assign(settings, part); settings = await host.setSettings(settings); }
+
+function selectMode(mode) {
+  $$(".mode").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
+  $$(".panel").forEach((p) => { p.hidden = p.dataset.panel !== mode; });
+  settings.mode = mode;
+}
+
+function renderRecent() {
+  const list = settings.recentServers || [];
+  $("#recent").innerHTML = list.map((s) => `<button type="button" data-addr="${s}">${s}</button>`).join("");
+  $$("#recent button").forEach((b) => b.onclick = () => { $("#join-address").value = b.dataset.addr; });
+}
+
+function parseAddress(text) {
+  const t = text.trim();
+  const m = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(t);
+  if (!m) return null;
+  const port = m[2] ? +m[2] : 6464;
+  if (port < 1 || port > 65535) return null;
+  return { host: m[1], port };
+}
+
+function launchError(text) {
+  const el = $("#launch-error");
+  el.textContent = text; el.hidden = !text;
+}
+
+async function launch(mode) {
+  launchError("");
+  const rom = $("#rom").value;
+  if (!rom) return launchError("Choose a ROM first.");
+  const name = $("#name").value.trim();
+  const opts = { mode, name };
+  if (mode === "host") {
+    const port = +$("#port").value;
+    if (!(port >= 1024 && port <= 65535)) return launchError("Choose a UDP port from 1024 to 65535.");
+    opts.port = port;
+  } else if (mode === "join") {
+    const a = parseAddress($("#join-address").value);
+    if (!a) return launchError("Enter the host's address, like 203.0.113.7:6464 or myhost.example.com.");
+    Object.assign(opts, a);
+  }
+  let romData;
+  try { romData = await host.readRom(rom); }
+  catch (e) { return launchError(`Could not read the ROM: ${e.message}`); }
+
+  const part = { mode, name, rom };
+  if (mode === "host") part.port = opts.port;
+  if (mode === "join") {
+    const s = `${opts.host}${opts.port === 6464 ? "" : ":" + opts.port}`;
+    part.joinAddress = $("#join-address").value.trim();
+    part.recentServers = [s, ...(settings.recentServers || []).filter((x) => x !== s)].slice(0, 6);
+  }
+  await save(part); renderRecent();
+
+  $$(".go").forEach((b) => { b.disabled = true; });
+  session = { mode, started: false, opts, romName: rom.split(/[\\/]/).pop() };
+  worker = new Worker("emu-worker.js");
+  worker.onmessage = (e) => onWorker(e.data);
+  worker.onerror = (e) => onWorker({ type: "error", text: e.message || "The emulator stopped." });
+  worker.postMessage({ type: "start", paths, rom: romData, romName: session.romName, ...opts }, [romData]);
+}
+
+// ---------------------------------------------------------------- session
+function onWorker(m) {
+  if (!session) return;
+  switch (m.type) {
+  case "started":
+    session.started = true; session.port = m.port;
+    $$(".go").forEach((b) => { b.disabled = false; });
+    $("#launcher").hidden = true; $("#game").hidden = false;
+    host.setTitle(session.romName.replace(/\.[^.]+$/, ""));
+    startAudio(m.sampleRate);
+    session.aspect = m.aspect;
+    if (session.mode === "host") toast(`Hosting on UDP port ${m.port}. Open the game's NetCart menu and host a lobby.`, 6000);
+    if (session.mode === "join") toast(`Connecting to ${session.opts.host}:${session.opts.port}…`, 3000);
+    fit();
+    break;
+  case "frame": frame = m; break;
+  case "audio": if (audio) audio.node.port.postMessage({ samples: m.samples }, [m.samples.buffer]); break;
+  case "status": showStatus(m); break;
+  case "log": console.log(m.text); break;
+  case "error":
+    if (session.started) { endSession(); launchError(m.text); }
+    else { endSession(); launchError(m.text); }
+    break;
+  case "stopped": if (worker) { worker.terminate(); worker = null; } break;
+  }
+}
+
+function endSession() {
+  if (worker) {
+    const w = worker;
+    w.postMessage({ type: "stop" });
+    setTimeout(() => w.terminate(), 1500);
+    worker = null;
+  }
+  stopAudio();
+  session = null; frame = null; paused = false;
+  input.enabled = true;
+  $("#pause").hidden = true; $("#controls").hidden = true;
+  $("#game").hidden = true; $("#launcher").hidden = false;
+  $$(".go").forEach((b) => { b.disabled = false; });
+  $("#hud-net").textContent = ""; $("#hud-fps").textContent = "";
+  host.setTitle("");
+  host.fullscreen(false);
+}
+
+function togglePause(on) {
+  if (!session || !session.started) return;
+  paused = on === undefined ? !paused : on;
+  $("#pause").hidden = !paused;
+  input.enabled = !paused;
+  // online play cannot stop the console: the others would time out
+  if (session.mode === "offline") worker.postMessage({ type: "pause", on: paused });
+  if (paused) $("[data-act=resume]").focus();
+}
+
+function act(a) {
+  if (a === "resume") togglePause(false);
+  else if (a === "fullscreen") host.fullscreen();
+  else if (a === "controls") $("#controls").hidden = false;
+  else if (a === "close-controls") $("#controls").hidden = true;
+  else if (a === "reset") { if (worker) worker.postMessage({ type: "reset" }); togglePause(false); }
+  else if (a === "quit") endSession();
+}
+
+let toastT = 0;
+function toast(text, ms) {
+  const t = $("#toast");
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms || 3000);
+}
+
+function showStatus(m) {
+  const fpsEl = $("#hud-fps");
+  fpsEl.textContent = settings.showFps ? `${m.fps.toFixed(0)} fps` : "";
+  fpsEl.className = m.fps < m.target * 0.9 ? "warn" : "";
+  const n = m.net, el = $("#hud-net");
+  if (!n) { el.textContent = ""; $("#pause-net").textContent = "Offline"; return; }
+  let text, cls;
+  if (n.full) { text = "Host is full"; cls = "bad"; }
+  else if (!n.connected) { text = session.mode === "host" ? "Starting host…" : "Connecting…"; cls = "warn"; }
+  else if (session.mode === "host") { text = `Hosting :${n.port} · ${n.hubPlayers} connected`; cls = "ok"; }
+  else { text = `Online · ${n.rtt} ms`; cls = n.rtt > 150 ? "warn" : "ok"; }
+  if (n.connected && n.state >= 1 && n.state <= 5) text += ` · ${SESSION[n.state]}${n.state >= 4 || n.state === 1 ? ` (${n.players}/4)` : ""}`;
+  el.textContent = text; el.className = cls;
+  $("#pause-net").textContent = session.mode === "host"
+    ? `Hosting on UDP port ${n.port}. Online games keep running while this menu is open.`
+    : `Connected to ${session.opts.host}:${session.opts.port}. Online games keep running while this menu is open.`;
+}
+
+// ---------------------------------------------------------------- video
+function fit() {
+  if (!session) return;
+  const W = innerWidth, H = innerHeight, aspect = session.aspect || 4 / 3;
+  let w = W, h = W / aspect;
+  if (h > H) { h = H; w = H * aspect; }
+  canvas.style.width = `${Math.floor(w)}px`; canvas.style.height = `${Math.floor(h)}px`;
+}
+
+let lastDrawn = null;
+function tick() {
+  requestAnimationFrame(tick);
+  if (!session || !session.started || !worker) return;
+  const p = input.read();
+  worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay });
+  if (frame && frame !== lastDrawn) {
+    if (canvas.width !== frame.w || canvas.height !== frame.h) { canvas.width = frame.w; canvas.height = frame.h; }
+    ctx2d.putImageData(new ImageData(frame.data, frame.w, frame.h), 0, 0);
+    lastDrawn = frame;
+  }
+}
+
+// ---------------------------------------------------------------- audio
+async function startAudio(rate) {
+  try {
+    const ac = new AudioContext({ sampleRate: rate, latencyHint: "interactive" });
+    await ac.audioWorklet.addModule("audio-worklet.js");
+    const node = new AudioWorkletNode(ac, "ring-player", { numberOfInputs: 0, outputChannelCount: [2] });
+    node.connect(ac.destination);
+    node.port.postMessage({ volume: settings.volume });
+    if (ac.state === "suspended") ac.resume();
+    audio = { ac, node };
+  } catch (e) { console.warn("audio unavailable", e); audio = null; }
+}
+function stopAudio() { if (audio) { audio.ac.close(); audio = null; } }
+
+init();

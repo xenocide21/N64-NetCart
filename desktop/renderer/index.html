@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>NetCart Desktop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ launcher ============ -->
+<main id="launcher" class="screen">
+  <header class="brand">
+    <div class="logo" aria-hidden="true"><span></span></div>
+    <div>
+      <h1>NetCart Desktop</h1>
+      <p class="sub">N64 emulator with NetCart online play</p>
+    </div>
+  </header>
+
+  <section class="card">
+    <label class="field">
+      <span>Game</span>
+      <div class="row">
+        <input id="rom" type="text" readonly placeholder="No ROM chosen">
+        <button id="choose-rom" class="btn">Choose ROM…</button>
+      </div>
+    </label>
+    <label class="field">
+      <span>Player name <small>(shown in online lobbies)</small></span>
+      <input id="name" type="text" maxlength="16" placeholder="CAPTAIN" spellcheck="false">
+    </label>
+  </section>
+
+  <nav class="modes" role="tablist">
+    <button class="mode" data-mode="offline" role="tab">
+      <b>Play offline</b><small>No NetCart, just the game</small>
+    </button>
+    <button class="mode" data-mode="host" role="tab">
+      <b>Host online game</b><small>Others join you</small>
+    </button>
+    <button class="mode" data-mode="join" role="tab">
+      <b>Join online game</b><small>Connect to a host</small>
+    </button>
+  </nav>
+
+  <section class="card panel" data-panel="offline">
+    <p>Runs the game with no NetCart plugged in.</p>
+    <button class="btn primary go" data-go="offline">Start</button>
+  </section>
+
+  <section class="card panel" data-panel="host">
+    <label class="field narrow">
+      <span>UDP port</span>
+      <input id="port" type="number" min="1024" max="65535">
+    </label>
+    <div class="info">
+      <p>Players join with your address and this port. On your own network:</p>
+      <ul id="local-ips" class="ips"></ul>
+      <p class="muted">Over the internet, forward this <b>UDP</b> port on your router to this PC and give
+      players your public IP address. After starting, host the lobby from the game's own NetCart menu.</p>
+    </div>
+    <button class="btn primary go" data-go="host">Start hosting</button>
+  </section>
+
+  <section class="card panel" data-panel="join">
+    <label class="field">
+      <span>Host address</span>
+      <input id="join-address" type="text" placeholder="203.0.113.7:6464" spellcheck="false">
+    </label>
+    <div id="recent" class="recent"></div>
+    <p class="muted">After connecting, choose JOIN A GAME in the game's NetCart menu.</p>
+    <button class="btn primary go" data-go="join">Connect</button>
+  </section>
+
+  <p id="launch-error" class="error" role="alert" hidden></p>
+
+  <footer class="foot">
+    <button id="show-controls" class="link">Controls</button>
+    <span id="version" class="muted"></span>
+  </footer>
+</main>
+
+<!-- ============ game ============ -->
+<main id="game" class="screen" hidden>
+  <canvas id="screen"></canvas>
+  <div id="hud" class="hud">
+    <span id="hud-net"></span>
+    <span id="hud-fps"></span>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+</main>
+
+<!-- ============ pause menu ============ -->
+<div id="pause" class="overlay" hidden>
+  <div class="dialog">
+    <h2>Paused</h2>
+    <p id="pause-net" class="muted"></p>
+    <div class="stack">
+      <button class="btn primary" data-act="resume">Resume</button>
+      <button class="btn" data-act="fullscreen">Fullscreen (F11)</button>
+      <button class="btn" data-act="controls">Controls</button>
+      <button class="btn" data-act="reset">Reset console</button>
+      <button class="btn danger" data-act="quit">Quit to menu</button>
+    </div>
+    <label class="field slider"><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.05"></label>
+    <label class="check"><input id="show-fps" type="checkbox"> Show FPS</label>
+  </div>
+</div>
+
+<!-- ============ controls ============ -->
+<div id="controls" class="overlay" hidden>
+  <div class="dialog wide">
+    <h2>Controls</h2>
+    <table>
+      <thead><tr><th>N64</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
+      <tbody id="controls-body"></tbody>
+    </table>
+    <p class="muted">Keys can be changed with a <code>"keys"</code> entry in settings.json (in the app's data folder).</p>
+    <button class="btn primary" data-act="close-controls">Close</button>
+  </div>
+</div>
+
+<script src="input.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

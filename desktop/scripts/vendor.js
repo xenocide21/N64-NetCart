@@ -1,0 +1,20 @@
+// Copies the reference core and the NetCart network model from the rest of
+// the repository into desktop/vendor/, so the app (and its installer) carry
+// their own copies. Runs before `npm start` and before packaging.
+"use strict";
+const fs = require("fs"), path = require("path");
+
+const root = path.resolve(__dirname, "..", "..");
+const out = path.resolve(__dirname, "..", "vendor");
+const files = [
+  ["reference-emulator/dist/n64.js", "core/n64.js"],
+  ["reference-emulator/dist/n64.wasm", "core/n64.wasm"],
+  ["emu/netcart-esp32.js", "emu/netcart-esp32.js"],
+];
+for (const [from, to] of files) {
+  const src = path.join(root, from), dst = path.join(out, to);
+  if (!fs.existsSync(src)) { console.error(`missing ${from}`); process.exit(1); }
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+}
+console.log(`vendored ${files.length} files into ${path.relative(process.cwd(), out) || "."}`);

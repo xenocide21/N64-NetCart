@@ -1,0 +1,14 @@
+// The small API the window may use (contextIsolation keeps Node out of the page).
+"use strict";
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("host", {
+  getSettings: () => ipcRenderer.invoke("settings:get"),
+  setSettings: (s) => ipcRenderer.invoke("settings:set", s),
+  addresses: () => ipcRenderer.invoke("net:addresses"),
+  paths: () => ipcRenderer.invoke("app:paths"),
+  chooseRom: () => ipcRenderer.invoke("rom:choose"),
+  readRom: (file) => ipcRenderer.invoke("rom:read", file),
+  fullscreen: (on) => ipcRenderer.invoke("window:fullscreen", on),
+  setTitle: (t) => ipcRenderer.invoke("window:title", t),
+});

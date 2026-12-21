@@ -25,6 +25,7 @@ reference emulator, and [Naval Combat Operations](https://github.com/xenocide21/
 | `driver/` | The game-side libdragon driver (`netcart.c`, `netcart.h`), and `netcart_tag.py`, which tags a ROM as a NetCart game |
 | `reference-emulator/` | The NetCart bus side (the FPGA's registers, packet slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/`, a patch, and a ready-built web core in `dist/` |
 | `emu/` | The network side (the ESP32-S3 firmware) in JavaScript (`netcart-esp32.js`), and `air.js`, a simulated Wi-Fi room for tests |
+| `desktop/` | **NetCart Desktop**, an Electron app around the web core for playing online over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
 | `tools/` | Tests, and `naval_net.z64`, the Naval Combat Operations test ROM they use |
 | `docs/` | Screenshots from the tests |
 | `legacy/spec3/` | The earlier design for the Orion web emulator, which read the game's RAM. It cannot exist as hardware and is kept only for reference |

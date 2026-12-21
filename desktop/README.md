@@ -1,0 +1,108 @@
+# NetCart Desktop
+
+A desktop N64 emulator with NetCart online play. It runs the same reference
+core as the browser emulator (`reference-emulator/dist`) and the same NetCart
+network model (`emu/netcart-esp32.js`), inside an Electron window, and carries
+NetCart traffic between players over UDP.
+
+The browser emulator and its tests are unchanged; this app copies their files
+in at build time (`scripts/vendor.js`).
+
+## Playing
+
+1. **Choose ROM…** and type a player name (shown in lobbies).
+2. Pick a mode:
+   - **Play offline**: the game with no NetCart plugged in.
+   - **Host online game**: opens a UDP port (default **6464**) that the
+     other players connect to. Then host a lobby from the game's own NetCart
+     menu (in Naval Combat Operations: NETCART > HOST A GAME).
+   - **Join online game**: type the host's address (`203.0.113.7:6464`, or
+     just the IP when the port is 6464). Then use the game's NetCart menu to
+     join (NETCART > JOIN A GAME).
+3. **Esc** (or Back on a gamepad) opens the pause menu. Offline games pause;
+   online games keep running so the other players don't time out.
+
+### Hosting over the internet
+
+Players on your own network can join with the address shown on the Host
+panel. For players elsewhere, forward the UDP port (6464 by default) on your
+router to your PC, allow NetCart Desktop through the Windows firewall when it
+asks, and give players your public IP address. Joining players need no port
+forwarding.
+
+### Dedicated server
+
+Any always-on machine with Node.js can run the hub on its own, without the
+emulator. Then every player, including the one who hosts the lobby in game,
+chooses **Join online game** with that machine's address:
+
+```bash
+node server.js 6464
+```
+
+## Controls
+
+| N64 | Keyboard | Gamepad (Xbox layout) |
+| --- | --- | --- |
+| Control stick | W A S D (Left Shift: half tilt) | Left stick |
+| D-pad (menus) | Arrow keys | D-pad |
+| A / B | U / O | A / X |
+| Z trigger | Space | Left trigger |
+| R / L | E / Q | Right bumper or trigger / Left bumper |
+| C buttons | I J K L | Right stick, also Y = C-up, B = C-down |
+| Start | Enter | Start |
+| Pause menu | Esc | Back |
+| Fullscreen | F11 | |
+
+Keys can be remapped with a `"keys"` object in `settings.json` (in the app's
+data folder, `%APPDATA%\NetCart Desktop` on Windows), mapping a
+[KeyboardEvent.code](https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values)
+to an N64 button name, e.g. `{ "keys": { "KeyZ": "A", "KeyX": "B" } }`.
+Button names: `A B Z L R START D_UP D_DOWN D_LEFT D_RIGHT C_UP C_DOWN C_LEFT
+C_RIGHT STICK_UP STICK_DOWN STICK_LEFT STICK_RIGHT STICK_HALF`.
+
+Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
+`settings.json`.
+
+## Building
+
+```bash
+cd desktop
+npm install
+npm start                # run from source
+npm run dist:win         # Windows installer + portable zip in dist/ (the installer needs Windows or Wine)
+```
+
+The **NetCart Desktop** GitHub Actions workflow builds the Windows installer
+and zip on every push that touches the app; download them from the run's
+artifacts.
+
+## How it works
+
+- `main.js`: the Electron main process: window, settings, file dialogs.
+- `renderer/app.js`: launcher, game screen, pause menu; draws frames and
+  sends controller state.
+- `renderer/emu-worker.js`: one worker per play session that runs the core,
+  the NetCart model, the UDP link and (when hosting) the hub, paced at the
+  console's frame rate.
+- `net/hub.js`: the hub, a UDP relay. It keeps each player's address and
+  lobby beacon, sends everyone the beacon list, and forwards NetCart datagrams
+  between players. It only forwards from the address a player registered from.
+- `net/udp-medium.js`: the NetCart "medium" over UDP, the same interface as
+  the in-process test room in `emu/air.js`.
+- `net/proto.js`: the hub packet format.
+
+## Tests
+
+```bash
+npm run test:net   # 4 consoles in one process, real UDP through a hub on localhost, into a battle
+npm run test:app   # 2 copies of the app (host + guest) driven by keyboard into one lobby (needs Playwright and xvfb)
+```
+
+## Known limits
+
+- The emulator is single-threaded WebAssembly with a software renderer
+  (Angrylion). The FPS counter (top right) turns yellow below 90% of full
+  speed; a recent desktop CPU should hold 60 fps.
+- One controller per copy of the app (port 1).
+- IPv4 only.
