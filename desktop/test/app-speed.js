@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   win.on("console", (m) => { if (/emulator:|rror/.test(m.text())) console.log(m.text()); });
   await win.click('button.mode[data-mode="offline"]');
   await win.click('button.go[data-go="offline"]');
-  await sleep(15000);
+  await sleep(+(process.env.WAIT || 15000));
   const out = [];
   for (let i = 0; i < (+secArg || 20); i++) { await sleep(1000); out.push(parseInt(await win.textContent("#hud-fps"), 10)); }
   console.log("fps each second:", out.join(" "), " mean", (out.reduce((a, b) => a + b, 0) / out.length).toFixed(1));

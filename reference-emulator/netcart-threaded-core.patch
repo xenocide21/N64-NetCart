@@ -185,7 +185,23 @@
  
                  // take a break and wait for more work
                  m_signal_work.wait(ul, [worker_mask, this] {
-@@ -161,6 +216,17 @@
+@@ -153,6 +208,15 @@
+             num = std::thread::hardware_concurrency();
+     }
+ 
++    // NetCart: at most 8 workers. In a browser build every thread must come
++    // from the pool made at startup (12 threads): a thread made later only
++    // starts once the emulator thread is free, and it is waiting for it, so
++    // on a PC with 16+ threads the emulator stalled on a black screen.
++    if (num < 1)
++        num = 1;
++    if (num > 8)
++        num = 8;
++
+     parallel = make_unique<Parallel>(num);
+ }
+ 
+@@ -161,6 +225,17 @@
      parallel->run(task);
  }
  

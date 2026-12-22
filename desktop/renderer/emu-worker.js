@@ -43,7 +43,7 @@ function fail(err) {
 
 async function start(m) {
   const { paths } = m;
-  M = await loadCore(paths);
+  M = await loadCore(paths, m.compat);
   for (const d of ["/system", "/saves", "/rom"]) try { M.FS.mkdir(d); } catch (e) {}
   M._or_init();
   for (const [k, v] of Object.entries(CORE_VARS)) M._or_set_var(M.stringToNewUTF8(k), M.stringToNewUTF8(v));
@@ -74,13 +74,13 @@ async function start(m) {
 // several threads. It needs SharedArrayBuffer and worker threads; if it
 // cannot start, the single-threaded core runs instead. NETCART_CORE=compat
 // forces the single-threaded one.
-async function loadCore(paths) {
+async function loadCore(paths, compat) {
   const open = async (file) => {
     const dir = path.dirname(file);
     const mod = await require(file)({ print: () => {}, printErr: () => {}, locateFile: (f) => path.join(dir, f) });
     return mod;
   };
-  if (paths.coreFast && process.env.NETCART_CORE !== "compat" && fs.existsSync(paths.coreFast)
+  if (paths.coreFast && !compat && process.env.NETCART_CORE !== "compat" && fs.existsSync(paths.coreFast)
       && typeof SharedArrayBuffer === "function") {
     try {
       // a browser-only build: its threads are Web Workers (Electron has no

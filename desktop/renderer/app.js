@@ -102,7 +102,7 @@ function launchError(text) {
   el.textContent = text; el.hidden = !text;
 }
 
-async function launch(mode) {
+async function launch(mode, compat) {
   launchError("");
   const rom = $("#rom").value;
   if (!rom) return launchError("Choose a ROM first.");
@@ -131,11 +131,11 @@ async function launch(mode) {
   await save(part); renderRecent();
 
   $$(".go").forEach((b) => { b.disabled = true; });
-  session = { mode, started: false, opts, romName: rom.split(/[\\/]/).pop() };
+  session = { mode, started: false, opts, compat: !!compat, romName: rom.split(/[\\/]/).pop() };
   worker = new Worker("emu-worker.js");
   worker.onmessage = (e) => onWorker(e.data);
   worker.onerror = (e) => onWorker({ type: "error", text: e.message || "The emulator stopped." });
-  worker.postMessage({ type: "start", paths, rom: romData, romName: session.romName, ...opts }, [romData]);
+  worker.postMessage({ type: "start", paths, compat: !!compat, rom: romData, romName: session.romName, ...opts }, [romData]);
 }
 
 // ---------------------------------------------------------------- session
@@ -153,7 +153,21 @@ function onWorker(m) {
     if (session.mode === "join") toast(`Connecting to ${session.opts.host}:${session.opts.port}…`, 3000);
     fit();
     break;
-  case "frame": frame = m; break;
+  case "core":
+    session.core = m.name;
+    // a threaded core that shows nothing for 10 s is stuck: play on the
+    // single-threaded core instead
+    if (m.name === "threaded") {
+      const s = session;
+      setTimeout(() => {
+        if (session !== s || s.gotFrame) return;
+        endSession();
+        toast("The fast emulator core did not start on this PC; using the compatible core.", 6000);
+        setTimeout(() => launch(s.mode, true), 2000);
+      }, 10000);
+    }
+    break;
+  case "frame": frame = m; session.gotFrame = true; break;
   case "audio": if (audio) audio.node.port.postMessage({ samples: m.samples }, [m.samples.buffer]); break;
   case "status": showStatus(m); break;
   case "log": console.log(m.text); break;
