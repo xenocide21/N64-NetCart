@@ -32,7 +32,8 @@
       "package.json"
     ],
     "asarUnpack": [
-      "vendor/core/**"
+      "vendor/core/**",
+      "vendor/core-mt/**"
     ],
     "win": {
       "target": [

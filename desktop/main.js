@@ -5,6 +5,11 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os");
 
+// The threaded emulator core shares its memory between threads, which needs
+// SharedArrayBuffer; pages from file:// are not cross-origin isolated, so
+// switch it on for the app.
+app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
+
 // a separate settings/saves folder, e.g. to run two copies on one PC for testing
 if (process.env.NETCART_USER_DATA) app.setPath("userData", path.resolve(process.env.NETCART_USER_DATA));
 
@@ -60,6 +65,7 @@ ipcMain.handle("app:paths", () => {
   // the core is unpacked from the app archive so it can be loaded from disk
   const base = __dirname.replace(/app\.asar$/, "app.asar.unpacked");
   return { core: path.join(base, "vendor", "core", "n64.js"),
+           coreFast: path.join(base, "vendor", "core-mt", "n64.js"),
            netcart: path.join(__dirname, "vendor", "emu", "netcart-esp32.js"),
            net: path.join(__dirname, "net"),
            saves: path.join(app.getPath("userData"), "saves"),

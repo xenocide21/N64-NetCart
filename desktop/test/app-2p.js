@@ -26,7 +26,7 @@ async function openApp(tag, settings) {
     env: { ...process.env, NETCART_USER_DATA: dir },
   });
   const win = await app.firstWindow();
-  win.on("console", (m) => { if (/hub:|netcart:|error|Error/.test(m.text())) console.log(`[${tag}] ${m.text()}`); });
+  win.on("console", (m) => { if (/hub:|netcart:|emulator:|error|Error/.test(m.text())) console.log(`[${tag}] ${m.text()}`); });
   win.on("pageerror", (e) => console.log(`[${tag}] page error: ${e.message}`));
   await win.setViewportSize({ width: 960, height: 760 }).catch(() => {});
   return { app, win, tag };

@@ -101,8 +101,13 @@ npm run test:app   # 2 copies of the app (host + guest) driven by keyboard into 
 
 ## Known limits
 
-- The emulator is single-threaded WebAssembly with a software renderer
-  (Angrylion). The FPS counter (top right) turns yellow below 90% of full
-  speed; a recent desktop CPU should hold 60 fps.
+- The emulator is WebAssembly with a software renderer (Angrylion). The app
+  runs the threaded core (`vendor/core-mt`): the RDP draws on several threads.
+  If that core cannot start, it falls back to the single-threaded one, and
+  `NETCART_CORE=compat` forces that one. The N64 CPU and RSP still share one
+  thread, so a busy 3D scene may run below 60 fps on a 4-core PC. On a test
+  machine, a Naval Combat Operations battle ran at 32 fps, against 18 with the
+  single-threaded core. The FPS counter (top right) turns yellow below 90% of
+  full speed. `test/app-speed.js` measures it.
 - One controller per copy of the app (port 1).
 - IPv4 only.

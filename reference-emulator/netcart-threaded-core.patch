@@ -1,0 +1,368 @@
+--- a/libretro-common/libco/pthread.c
++++ b/libretro-common/libco/pthread.c
+@@ -0,0 +1,55 @@
++/* NetCart Desktop: libco on POSIX threads, for Emscripten builds with
++   -pthread. Each cothread is a real thread; co_switch wakes the target and
++   sleeps until something switches back, so exactly one runs at a time.
++   Unlike the fiber backend this needs no Asyncify, which instrumented the
++   whole CPU interpreter loop. The caller of co_switch must be allowed to
++   block (a Web Worker or Node, not a browser's main thread). */
++#define LIBCO_C
++#include "libco.h"
++#include <stdlib.h>
++#include <pthread.h>
++#include <semaphore.h>
++
++typedef struct { sem_t go; void (*entry)(void); pthread_t th; } co_thread;
++static co_thread co_main_thread;
++static __thread co_thread* co_self = 0;
++
++cothread_t co_active(void) {
++  if (!co_self) { sem_init(&co_main_thread.go, 0, 0); co_self = &co_main_thread; }
++  return co_self;
++}
++
++static void* co_entry(void* arg) {
++  co_thread* t = arg;
++  co_self = t;
++  sem_wait(&t->go);           /* until the first switch to it */
++  t->entry();
++  for (;;) sem_wait(&t->go);  /* an entry must not return */
++  return 0;
++}
++
++cothread_t co_create(unsigned int size, void (*entry)(void)) {
++  co_active();
++  co_thread* t = calloc(1, sizeof *t);
++  if (!t) return 0;
++  t->entry = entry;
++  sem_init(&t->go, 0, 0);
++  pthread_attr_t a;
++  pthread_attr_init(&a);
++  pthread_attr_setstacksize(&a, size);
++  if (pthread_create(&t->th, &a, co_entry, t)) { free(t); return 0; }
++  pthread_attr_destroy(&a);
++  return t;
++}
++
++void co_delete(cothread_t h) { (void)h; /* the thread waits forever; never freed while it may run */ }
++
++void co_switch(cothread_t h) {
++  co_thread* from = co_active();
++  co_thread* to = h;
++  if (to == from) return;
++  sem_post(&to->go);
++  sem_wait(&from->go);
++}
++
++int co_serializable(void) { return 0; }
+--- a/libretro-common/libco/libco.c
++++ b/libretro-common/libco/libco.c
+@@ -10,7 +10,11 @@
+ #endif
+ 
+ #if defined __EMSCRIPTEN__
+-  #include "emscripten.c"
++  #ifdef __EMSCRIPTEN_PTHREADS__
++    #include "pthread.c"
++  #else
++    #include "emscripten.c"
++  #endif
+ #elif defined _MSC_VER
+   #include <Windows.h>
+   #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_APP)
+--- a/GLideN64/src/xxHash/xxhash.h
++++ b/GLideN64/src/xxHash/xxhash.h
+@@ -3847,7 +3847,7 @@
+ #  if defined(__ARM_NEON__) || defined(__ARM_NEON) \
+    || (defined(_M_ARM) && _M_ARM >= 7) \
+    || defined(_M_ARM64) || defined(_M_ARM64EC) \
+-   || (defined(__wasm_simd128__) && XXH_HAS_INCLUDE(<arm_neon.h>)) /* WASM SIMD128 via SIMDe */
++   /* NetCart: no SIMDe NEON on wasm (it breaks inside extern "C") */
+ #    define inline __inline__  /* circumvent a clang bug */
+ #    include <arm_neon.h>
+ #    undef inline
+--- a/mupen64plus-video-angrylion/parallel_al.cpp
++++ b/mupen64plus-video-angrylion/parallel_al.cpp
+@@ -34,6 +34,10 @@
+         for (std::uint32_t worker_id = 1; worker_id < m_num_workers; worker_id++) {
+             m_workers.emplace_back(std::thread(&Parallel::do_work, this, worker_id));
+         }
++        // NetCart: worker 0 also gets a thread, used only by run_async
++        m_async = false;
++        m_async_pending = false;
++        m_workers.emplace_back(std::thread(&Parallel::do_work0, this));
+ 
+         // synchronize workers to prepare them for real tasks
+         wait();
+@@ -41,6 +45,7 @@
+ 
+     ~Parallel() {
+         // wait for all workers to finish their current work
++        wait_async();
+         wait();
+ 
+         // exit worker main loops
+@@ -62,8 +67,12 @@
+             throw std::runtime_error("Workers are exiting and no longer accept work");
+         }
+ 
++        // NetCart: an async batch still running must finish first
++        wait_async();
++
+         // prepare task for workers and send signal so they start working
+         m_task = std::move(task);
++        m_async = false;
+         start_work();
+ 
+         // run worker 0 directly on main thread
+@@ -73,6 +82,31 @@
+         wait();
+     }
+ 
++    // NetCart: start a task on all workers, worker 0 included, and return
++    // at once; wait_async() (or the next run) waits for it.
++    void run_async(std::function<void(std::uint32_t)>&& task) {
++        wait_async();
++        m_task = std::move(task);
++        {
++            std::unique_lock<std::mutex> ul(m_signal_mutex);
++            m_async = true;
++            m_tasks_done = 0;
++            m_async_pending = true;
++            m_signal_work.notify_all();
++        }
++    }
++
++    void wait_async() {
++        if (!m_async_pending)
++            return;
++        std::unique_lock<std::mutex> ul(m_signal_mutex);
++        m_signal_done.wait(ul, [this] {
++            return m_tasks_done == (m_all_tasks_done | 1);
++        });
++        m_async_pending = false;
++        m_async = false;
++    }
++
+     std::uint32_t num_workers() {
+         return m_num_workers;
+     }
+@@ -87,6 +121,27 @@
+     std::uint64_t m_all_tasks_done;
+     std::atomic<bool> m_accept_work;
+     const std::uint32_t m_num_workers;
++    bool m_async;           // the current task runs on worker 0's thread too
++    bool m_async_pending;   // an async task may still be running
++
++    void do_work0() {
++        for (;;) {
++            {
++                std::unique_lock<std::mutex> ul(m_signal_mutex);
++                m_signal_work.wait(ul, [this] {
++                    return !m_accept_work || (m_async && (m_tasks_done & 1) == 0);
++                });
++                if (!m_accept_work)
++                    return;
++            }
++            m_task(0);
++            {
++                std::unique_lock<std::mutex> ul(m_signal_mutex);
++                m_tasks_done |= 1;
++                m_signal_done.notify_all();
++            }
++        }
++    }
+ 
+     void start_work() {
+         std::unique_lock<std::mutex> ul(m_signal_mutex);
+@@ -112,7 +167,7 @@
+                 m_tasks_done |= worker_mask;
+ 
+                 // notify main thread
+-                m_signal_done.notify_one();
++                m_signal_done.notify_all();
+ 
+                 // take a break and wait for more work
+                 m_signal_work.wait(ul, [worker_mask, this] {
+@@ -161,6 +216,17 @@
+     parallel->run(task);
+ }
+ 
++void parallel_run_async(void task(uint32_t))
++{
++    parallel->run_async(task);
++}
++
++void parallel_wait(void)
++{
++    if (parallel)
++        parallel->wait_async();
++}
++
+ uint32_t parallel_num_workers(void)
+ {
+     return parallel->num_workers();
+--- a/mupen64plus-video-angrylion/parallel_al.h
++++ b/mupen64plus-video-angrylion/parallel_al.h
+@@ -11,6 +11,8 @@
+ void parallel_alinit(uint32_t num);
+ 
+ void parallel_run(void task(uint32_t));
++void parallel_run_async(void task(uint32_t)); /* NetCart */
++void parallel_wait(void);                     /* NetCart */
+ 
+ uint32_t parallel_num_workers(void);
+ 
+--- a/mupen64plus-video-angrylion/n64video.c
++++ b/mupen64plus-video-angrylion/n64video.c
+@@ -116,8 +116,21 @@
+ #include "n64video/rdp.c"
+ #include "n64video/vi.c"
+ 
+-static uint32_t rdp_cmd_buf[CMD_BUFFER_SIZE][CMD_MAX_INTS];
++/* NetCart: two command buffers. With async on, the workers draw one while
++   the emulator fills the other; the emulator waits for them only before a
++   full sync, a VI update and whenever the core hands control back. */
++static uint32_t rdp_cmd_bufs[2][CMD_BUFFER_SIZE][CMD_MAX_INTS];
++static uint32_t rdp_cmd_fill;
++#define rdp_cmd_buf rdp_cmd_bufs[rdp_cmd_fill]
+ static uint32_t rdp_cmd_buf_pos;
++static uint32_t (*rdp_cmd_exec)[CMD_MAX_INTS];
++static uint32_t rdp_cmd_exec_n;
++static int rdp_async = 1;
++static uint32_t rdp_async_batch = 256;   /* smaller batches start drawing sooner */
++void angrylion_set_async_batch(uint32_t n) { rdp_async_batch = n < 1 ? 1 : n > CMD_BUFFER_SIZE ? CMD_BUFFER_SIZE : n; }
++
++void angrylion_set_async(int on) { if (!on) parallel_wait(); rdp_async = on; }
++void angrylion_rdp_wait(void) { if (config.parallel) parallel_wait(); }
+ 
+ static uint32_t rdp_cmd_pos;
+ static uint32_t rdp_cmd_id;
+@@ -130,8 +143,8 @@
+ static void cmd_run_buffered(uint32_t worker_id)
+ {
+     uint32_t pos;
+-    for (pos = 0; pos < rdp_cmd_buf_pos; pos++)
+-        rdp_cmd(worker_id, rdp_cmd_buf[pos]);
++    for (pos = 0; pos < rdp_cmd_exec_n; pos++)
++        rdp_cmd(worker_id, rdp_cmd_exec[pos]);
+ }
+ 
+ static void cmd_flush(void)
+@@ -139,7 +152,14 @@
+     // only run if there's something buffered
+     if (rdp_cmd_buf_pos) {
+         // let workers run all buffered commands in parallel
+-        parallel_run(cmd_run_buffered);
++        parallel_wait();
++        rdp_cmd_exec = rdp_cmd_buf;
++        rdp_cmd_exec_n = rdp_cmd_buf_pos;
++        rdp_cmd_fill ^= 1;
++        if (rdp_async)
++            parallel_run_async(cmd_run_buffered);
++        else
++            parallel_run(cmd_run_buffered);
+         // reset buffer by starting from the beginning
+         rdp_cmd_buf_pos = 0;
+     }
+@@ -278,6 +298,10 @@
+                 if (rdp_cmd_id == CMD_ID_SYNC_FULL) {
+                     // first, run all pending commands
+                     cmd_flush();
++                    // NetCart: async level 2 lets the last batches draw on past the
++                    // interrupt; the VI update and the end of retro_run still wait
++                    if (rdp_async < 2)
++                        parallel_wait();
+ 
+                     // parameters are unused, so NULL is fine
+                     rdp_sync_full(0, NULL);
+@@ -286,7 +310,7 @@
+                     rdp_cmd_buf_pos++;
+ 
+                     // flush buffer when it is full or when the current command requires a sync
+-                    if (rdp_cmd_buf_pos >= CMD_BUFFER_SIZE || rdp_cmd_sync[rdp_cmd_id]) {
++                    if (rdp_cmd_buf_pos >= (rdp_async ? rdp_async_batch : CMD_BUFFER_SIZE) || rdp_cmd_sync[rdp_cmd_id]) {
+                         cmd_flush();
+                     }
+                 }
+--- a/mupen64plus-video-angrylion/n64video/vi.c
++++ b/mupen64plus-video-angrylion/n64video/vi.c
+@@ -618,6 +618,10 @@
+ 
+ void n64video_update_screen(void)
+ {
++    // NetCart: the frame must be fully drawn before the VI reads it
++    if (config.parallel)
++        parallel_wait();
++
+     // check for configuration errors
+     if (config.vi.mode >= VI_MODE_NUM) {
+         msg_error("Invalid VI mode: %d", config.vi.mode);
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -916,6 +916,11 @@
+     }
+ }
+ 
++#ifdef HAVE_THR_AL
++void angrylion_rdp_wait(void);   /* NetCart: angrylion n64video.c */
++void angrylion_set_async(int on);
++void angrylion_set_async_batch(uint32_t n);
++#endif
+ static int orion_libdragon_rom;   /* Orion: set in retro_load_game, see orion_is_libdragon() */
+ static void update_variables(bool startup)
+ {
+@@ -1741,6 +1746,17 @@
+            angrylion_set_vi_blur(1);
+         }
+ 
++        /* NetCart: draw RDP batches on the workers while the CPU and RSP go on */
++        var.key = CORE_NAME "-angrylion-async";
++        var.value = NULL;
++        environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var);
++        angrylion_set_async(!var.value || !strcmp(var.value, "True") ? 1 : !strcmp(var.value, "Full") ? 2 : 0);
++        var.key = CORE_NAME "-angrylion-async-batch";
++        var.value = NULL;
++        environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var);
++        if (var.value)
++           angrylion_set_async_batch(atoi(var.value));
++
+         var.key = CORE_NAME "-angrylion-sync";
+         var.value = NULL;
+ 
+@@ -2107,6 +2123,12 @@
+     }
+ 
+     co_switch(game_thread);
++#ifdef HAVE_THR_AL
++    /* NetCart: RDP batches may still be drawing on angrylion's workers; RDRAM
++       must be settled before the frontend reads it or saves a state. */
++    if (current_rdp_type == RDP_PLUGIN_ANGRYLION)
++       angrylion_rdp_wait();
++#endif
+ 
+     if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+     {
+@@ -2201,6 +2223,10 @@
+    {
+       co_switch(game_thread);
+    }
++#ifdef HAVE_THR_AL
++   if (current_rdp_type == RDP_PLUGIN_ANGRYLION)
++      angrylion_rdp_wait();
++#endif
+ 
+    if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+    {
+@@ -2234,6 +2260,10 @@
+    {
+       co_switch(game_thread);
+    }
++#ifdef HAVE_THR_AL
++   if (current_rdp_type == RDP_PLUGIN_ANGRYLION)
++      angrylion_rdp_wait();
++#endif
+ 
+    if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+    {

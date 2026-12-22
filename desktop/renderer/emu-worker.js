@@ -43,9 +43,7 @@ function fail(err) {
 
 async function start(m) {
   const { paths } = m;
-  const coreDir = path.dirname(paths.core);
-  M = await require(paths.core)({ print: () => {}, printErr: () => {},
-                                  locateFile: (f) => path.join(coreDir, f) });
+  M = await loadCore(paths);
   for (const d of ["/system", "/saves", "/rom"]) try { M.FS.mkdir(d); } catch (e) {}
   M._or_init();
   for (const [k, v] of Object.entries(CORE_VARS)) M._or_set_var(M.stringToNewUTF8(k), M.stringToNewUTF8(v));
@@ -70,6 +68,40 @@ async function start(m) {
          port: hub ? hub.port : null });
   running = true; next = fpsT0 = performance.now();
   loop();
+}
+
+// The threaded core (vendor/core-mt) is about 40% faster: the RDP draws on
+// several threads. It needs SharedArrayBuffer and worker threads; if it
+// cannot start, the single-threaded core runs instead. NETCART_CORE=compat
+// forces the single-threaded one.
+async function loadCore(paths) {
+  const open = async (file) => {
+    const dir = path.dirname(file);
+    const mod = await require(file)({ print: () => {}, printErr: () => {}, locateFile: (f) => path.join(dir, f) });
+    return mod;
+  };
+  if (paths.coreFast && process.env.NETCART_CORE !== "compat" && fs.existsSync(paths.coreFast)
+      && typeof SharedArrayBuffer === "function") {
+    try {
+      // a browser-only build: its threads are Web Workers (Electron has no
+      // Node worker threads in a renderer), so it gets its files as URLs
+      // and the wasm bytes directly (fetch cannot read file:// URLs)
+      const dir = path.dirname(paths.coreFast);
+      const url = (f) => require("url").pathToFileURL(path.join(dir, f)).href;
+      const mod = await require(paths.coreFast)({
+        print: () => {}, printErr: (t) => log("core: " + t),
+        locateFile: (f) => url(f), mainScriptUrlOrBlob: url("n64.js"),
+        wasmBinary: fs.readFileSync(path.join(dir, "n64.wasm")),
+      });
+      log("emulator: threaded core");
+      post({ type: "core", name: "threaded" });
+      return mod;
+    } catch (e) { log(`emulator: threaded core failed (${e && e.message}), using the single-threaded core`); }
+  }
+  const mod = await open(paths.core);
+  log("emulator: single-threaded core");
+  post({ type: "core", name: "single-threaded" });
+  return mod;
 }
 
 async function startNet(m, paths) {

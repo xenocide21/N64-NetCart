@@ -9,6 +9,10 @@ const out = path.resolve(__dirname, "..", "vendor");
 const files = [
   ["reference-emulator/dist/n64.js", "core/n64.js"],
   ["reference-emulator/dist/n64.wasm", "core/n64.wasm"],
+  // the threaded build (faster; needs SharedArrayBuffer and worker threads)
+  ["reference-emulator/dist-mt/n64.js", "core-mt/n64.js"],
+  ["reference-emulator/dist-mt/n64.wasm", "core-mt/n64.wasm"],
+  ["reference-emulator/dist-mt/n64.worker.js", "core-mt/n64.worker.js"],
   ["emu/netcart-esp32.js", "emu/netcart-esp32.js"],
 ];
 for (const [from, to] of files) {
