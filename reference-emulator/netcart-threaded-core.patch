@@ -382,3 +382,14 @@
  
     if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
     {
+--- a/Makefile
++++ b/Makefile
+@@ -548,7 +548,7 @@
+    CPUFLAGS += -DEMSCRIPTEN -DNO_ASM -s USE_ZLIB=1
+    # Orion: Angrylion runs on one worker; compile its RDP code for worker 0 and call the
+    # framebuffer / texture-divide functions directly (mupen64plus-video-angrylion/n64video/rdp.c)
+-   CPUFLAGS += -DORION_ONE_WORKER -DORION_DIRECT_CALLS
++   CPUFLAGS += -DORION_DIRECT_CALLS   # NetCart threaded core: Angrylion runs on several workers, so no ORION_ONE_WORKER
+    PLATCFLAGS += \
+       -Dsinc_resampler=glupen_sinc_resampler \
+       -DCC_resampler=glupen_CC_resampler \
