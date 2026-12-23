@@ -64,12 +64,24 @@ C_RIGHT STICK_UP STICK_DOWN STICK_LEFT STICK_RIGHT STICK_HALF`.
 Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
 `settings.json`.
 
-Every game is drawn in software (Angrylion), as libdragon homebrew always
-was. The core's hardware renderer (GLideN64) needs WebGL on a page canvas,
-which the emulator's worker doesn't have, so commercial games used to fail
-to load. In software they run, but slower: Ocarina of Time's title screen
-runs at about 42 fps on the threaded core on a 4-core cloud Xeon, 22 on the
-single-threaded one. No BIOS is needed for any game.
+Two renderers, picked for each ROM:
+
+- **libdragon homebrew** (Naval Combat Operations, DamN64 and others) draws in
+  software (Angrylion RDP, CXD4 RSP) on the threaded core.
+- **Commercial games** draw with GLideN64 on the GPU (WebGL 2) and the HLE
+  RSP, as on Orion's web player. The window hands the emulator's worker a
+  canvas (`OffscreenCanvas`) to draw on. A WebGL context works only on the
+  thread that made it, and the threaded core runs the N64 on threads of its
+  own, so these games use the single-threaded core; with the GPU doing the
+  drawing it is fast enough. On a Ryzen 9 6900HX with an RX 6800S,
+  GoldenEye 007 ran its Dam mission at a full 60 fps.
+
+Without WebGL 2, or with `NETCART_RENDERER=software`, commercial games draw in
+software too (Ocarina of Time's title screen: about 42 fps on the threaded
+core on a 4-core cloud Xeon). No BIOS is needed for any game.
+
+`test/app-1p.js` plays one ROM in the app and reports the renderer and fps
+(`TEST_SWIFTSHADER=1` gives it software WebGL on a machine with no GPU).
 
 ## Building
 
@@ -108,7 +120,7 @@ npm run test:app   # 2 copies of the app (host + guest) driven by keyboard into 
 
 ## Known limits
 
-- The emulator is WebAssembly with a software renderer (Angrylion). The app
+- The emulator is WebAssembly. For homebrew it draws in software (Angrylion), and the app
   runs the threaded core (`vendor/core-mt`): the RDP draws on several threads.
   If that core cannot start, it falls back to the single-threaded one, and
   `NETCART_CORE=compat` forces that one. The N64 CPU and RSP still share one

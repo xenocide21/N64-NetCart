@@ -81,7 +81,8 @@ to Orion's mupen64plus-libretro-nx tree (8623e490a8 with Orion's patch of
 build 2026.12.22-5 applied) and add `HAVE_NETCART_REF=1` to the usual make
 line. `reference-emulator/dist` is built that way, then with Orion's
 `build-n64-simd.sh` (WebAssembly SIMD for the RSP and Angrylion) and linked as
-in Orion's BUILD-NOTES. Without that flag the core is
+in Orion's BUILD-NOTES, with `specialHTMLTargets` added to
+`EXPORTED_RUNTIME_METHODS` (NetCart Desktop names its WebGL canvas with it). Without that flag the core is
 unchanged, apart from one speed fix the patch also carries: in libdragon
 games the RSP ends its time slice when it is polling a status register (the
 same register and value 16 times in a row, a few instructions apart). Orion
