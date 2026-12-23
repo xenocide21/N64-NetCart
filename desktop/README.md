@@ -10,7 +10,15 @@ in at build time (`scripts/vendor.js`).
 
 ## Playing
 
-1. **Choose ROM…** and type a player name (shown in lobbies).
+1. Pick a game and type a player name (shown in lobbies). Either:
+   - **ROM folder…**: choose the folder your ROMs are in. Every N64 ROM in
+     it and its subfolders (`.z64`, `.v64`, `.n64`, up to 4 folders deep)
+     appears in a list, with the game's name from the ROM header and a
+     **NetCart** tag on games with online play. Type to search; click a game
+     to pick it, or double-click to start it in the chosen mode. **Refresh**
+     looks again after you add ROMs. Files that only look like ROMs are left
+     out. Or:
+   - **Choose ROM…**: pick any single ROM file.
 2. Pick a mode:
    - **Play offline**: the game with no NetCart plugged in.
    - **Host online game**: opens a UDP port (default **6464**) that the
@@ -96,6 +104,30 @@ The **NetCart Desktop** GitHub Actions workflow builds the Windows installer
 and zip on every push that touches the app; download them from the run's
 artifacts.
 
+## Versions and releases
+
+The version lives in `package.json`; the launcher shows it at the bottom,
+and the release files carry it (`NetCart-Desktop-0.2.0-Setup.exe`,
+`NetCart-Desktop-0.2.0-win.zip`). `CHANGELOG.md` says what each version
+changed. To publish a release:
+
+1. Set the new version in `package.json` (`npm version 0.3.0
+   --no-git-tag-version` also updates `package-lock.json`), and add a
+   `## 0.3.0 (date)` section to `CHANGELOG.md`.
+2. Commit that to `main`, then push the tag `desktop-v0.3.0`:
+
+   ```bash
+   git tag desktop-v0.3.0 && git push origin desktop-v0.3.0
+   ```
+
+   Or, on GitHub, draft a new release with the new tag `desktop-v0.3.0`.
+
+The **NetCart Desktop release** workflow then builds the installer and the
+zip on GitHub's Windows machine and publishes them as the release, with the
+changelog section as its notes. It stops, publishing nothing, if the tag's
+version is not the one in `package.json` or the changelog has no section for
+it. `npm run release-notes 0.3.0` runs the same check.
+
 ## How it works
 
 - `main.js`: the Electron main process: window, settings, file dialogs.
@@ -116,6 +148,8 @@ artifacts.
 ```bash
 npm run test:net   # 4 consoles in one process, real UDP through a hub on localhost, into a battle
 npm run test:app   # 2 copies of the app (host + guest) driven by keyboard into one lobby (needs Playwright and xvfb)
+xvfb-run -a node test/app-library.js <ROM folder>   # the ROM library lists, searches and starts games
+xvfb-run -a node test/app-1p.js <ROM>               # one game offline: renderer and fps
 ```
 
 ## Known limits

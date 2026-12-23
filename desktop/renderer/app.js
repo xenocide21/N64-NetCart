@@ -43,8 +43,15 @@ async function init() {
 
   $("#choose-rom").onclick = async () => {
     const f = await host.chooseRom();
-    if (f) { $("#rom").value = f; await save({ rom: f }); }
+    if (f) await pickRom(f);
   };
+  $("#choose-dir").onclick = async () => {
+    const d = await host.chooseRomDir();
+    if (d) { await save({ romDir: d }); $("#rom-filter").value = ""; loadLibrary(); }
+  };
+  $("#rescan").onclick = () => loadLibrary();
+  $("#rom-filter").addEventListener("input", renderLibrary);
+  loadLibrary();
   $("#name").addEventListener("change", () => save({ name: $("#name").value.trim() }));
   $$(".mode").forEach((b) => b.onclick = () => selectMode(b.dataset.mode));
   $$(".go").forEach((b) => b.onclick = () => launch(b.dataset.go));
@@ -72,6 +79,49 @@ async function init() {
     hideT = setTimeout(() => $("#game").classList.remove("cursor"), 1500);
   });
   requestAnimationFrame(tick);
+}
+
+// ---------------------------------------------------------------- ROM library
+let library = [];
+async function loadLibrary() {
+  const dir = settings.romDir;
+  $("#rom-dir").value = dir || "";
+  $("#rescan").hidden = !dir; $("#library").hidden = !dir;
+  if (!dir) return;
+  $("#rom-note").textContent = "Looking for ROMs…";
+  const r = await host.listRoms(dir);
+  library = r.roms;
+  renderLibrary();
+  if (r.error) $("#rom-note").textContent = r.error;
+}
+
+function renderLibrary() {
+  const q = $("#rom-filter").value.trim().toLowerCase();
+  const shown = library.filter((r) => !q || r.title.toLowerCase().includes(q) || r.file.toLowerCase().includes(q));
+  const list = $("#rom-list");
+  list.textContent = "";
+  for (const r of shown) {                  // names come from files: text only, never HTML
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "rom-item"; b.title = r.path; b.dataset.path = r.path;
+    b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(r.path === settings.rom));
+    const t = document.createElement("b"); t.textContent = r.title || r.file;
+    const f = document.createElement("small"); f.textContent = r.file;
+    b.append(t, f);
+    if (r.netcart) { const n = document.createElement("span"); n.className = "tag"; n.textContent = "NetCart"; b.append(n); }
+    b.onclick = () => pickRom(r.path);
+    b.ondblclick = async () => { await pickRom(r.path); launch(settings.mode || "offline"); };
+    list.append(b);
+  }
+  const net = library.filter((r) => r.netcart).length;
+  $("#rom-note").textContent = !library.length ? "No N64 ROMs (.z64, .n64, .v64) in this folder."
+    : `${q ? `${shown.length} of ` : ""}${library.length} ROM${library.length === 1 ? "" : "s"}` +
+      (net ? `, ${net} with NetCart online play` : "");
+}
+
+async function pickRom(p) {
+  $("#rom").value = p;
+  await save({ rom: p });
+  $$(".rom-item").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.path === p)));
 }
 
 async function save(part) { Object.assign(settings, part); settings = await host.setSettings(settings); }

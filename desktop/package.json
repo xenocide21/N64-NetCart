@@ -1,7 +1,7 @@
 {
   "name": "netcart-desktop",
   "productName": "NetCart Desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop N64 emulator with NetCart online play, built on the NetCart reference core",
   "main": "main.js",
   "license": "MIT",
@@ -13,7 +13,8 @@
     "test:net": "node scripts/vendor.js && node test/net-4p.js vendor/core/n64.js ../tools/naval_net.z64 test-shots",
     "dist:win": "node scripts/vendor.js && electron-builder --win --x64 --publish never",
     "dist:linux": "node scripts/vendor.js && electron-builder --linux --x64 --publish never",
-    "test:app": "xvfb-run -a node test/app-2p.js ../tools/naval_net.z64 test-shots"
+    "test:app": "xvfb-run -a node test/app-2p.js ../tools/naval_net.z64 test-shots",
+    "release-notes": "node scripts/release-notes.js"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -36,6 +37,7 @@
       "vendor/core-mt/**"
     ],
     "win": {
+      "artifactName": "NetCart-Desktop-${version}-win.${ext}",
       "target": [
         {
           "target": "nsis"
@@ -46,6 +48,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "NetCart-Desktop-${version}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },

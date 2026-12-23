@@ -56,6 +56,19 @@ input[type=text]:focus, input[type=number]:focus { border-color: var(--accent); 
 .recent { display: flex; flex-wrap: wrap; gap: 6px; }
 .recent button { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; cursor: pointer; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .recent button:hover { border-color: var(--accent); }
+.library { display: flex; flex-direction: column; gap: 8px; }
+input[type=search] { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 11px; outline: none; }
+input[type=search]:focus { border-color: var(--accent); }
+.rom-list { max-height: 280px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; }
+.rom-list:empty { display: none; }
+.rom-item { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 7px 12px; cursor: pointer; }
+.rom-item:last-child { border-bottom: 0; }
+.rom-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rom-item small { grid-column: 1; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rom-item .tag { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 11.5px; font-weight: 600; color: var(--ok); border: 1px solid #2a6b52; border-radius: 999px; padding: 1px 8px; }
+.rom-item:hover { background: var(--panel-2); }
+.rom-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rom-item[aria-selected=true] { background: #15233d; box-shadow: inset 3px 0 0 var(--accent); }
 .error { margin: 0; color: #ffc2c2; background: #3a1820; border: 1px solid #6a2a36; border-radius: 8px; padding: 10px 12px; }
 .foot { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 8px; }
 .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }

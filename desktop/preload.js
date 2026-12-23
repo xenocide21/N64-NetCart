@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("host", {
   addresses: () => ipcRenderer.invoke("net:addresses"),
   paths: () => ipcRenderer.invoke("app:paths"),
   chooseRom: () => ipcRenderer.invoke("rom:choose"),
+  chooseRomDir: () => ipcRenderer.invoke("rom:chooseDir"),
+  listRoms: (dir) => ipcRenderer.invoke("rom:list", dir),
   readRom: (file) => ipcRenderer.invoke("rom:read", file),
   fullscreen: (on) => ipcRenderer.invoke("window:fullscreen", on),
   setTitle: (t) => ipcRenderer.invoke("window:title", t),

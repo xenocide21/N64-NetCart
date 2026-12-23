@@ -19,8 +19,21 @@
   </header>
 
   <section class="card">
+    <div class="field">
+      <span>Your ROMs <small>(every N64 ROM in a folder and its subfolders)</small></span>
+      <div class="row">
+        <input id="rom-dir" type="text" readonly placeholder="Choose the folder your ROMs are in">
+        <button id="choose-dir" class="btn">ROM folder…</button>
+        <button id="rescan" class="btn" title="Look for ROMs in the folder again" hidden>Refresh</button>
+      </div>
+      <div id="library" class="library" hidden>
+        <input id="rom-filter" type="search" placeholder="Search" spellcheck="false" aria-label="Search your ROMs">
+        <div id="rom-list" class="rom-list" role="listbox" aria-label="ROMs"></div>
+        <p id="rom-note" class="muted"></p>
+      </div>
+    </div>
     <label class="field">
-      <span>Game</span>
+      <span>Game <small>(pick it in the list, double-click to start, or choose any file)</small></span>
       <div class="row">
         <input id="rom" type="text" readonly placeholder="No ROM chosen">
         <button id="choose-rom" class="btn">Choose ROM…</button>

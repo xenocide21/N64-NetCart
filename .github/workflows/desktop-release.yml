@@ -1,0 +1,57 @@
+name: NetCart Desktop release
+
+# Pushing a tag desktop-v<version> (for example desktop-v0.2.0) builds the
+# Windows installer and portable zip and publishes them as a GitHub release,
+# with that version's CHANGELOG.md section as its notes. The version must
+# match desktop/package.json. A release made by hand on GitHub's website
+# with such a tag gets its files the same way.
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+# a tag pushed with its release can start this twice: run one at a time
+concurrency:
+  group: desktop-release-${{ github.ref_name }}
+
+jobs:
+  release:
+    if: startsWith(github.ref_name, 'desktop-v')
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Version and release notes
+        working-directory: desktop
+        run: node scripts/release-notes.js "${GITHUB_REF_NAME#desktop-v}" > "$RUNNER_TEMP/notes.md"
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build installer and portable zip
+        working-directory: desktop
+        run: npm run dist:win
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#desktop-v}"
+          FILES=("desktop/dist/NetCart-Desktop-$V-Setup.exe" "desktop/dist/NetCart-Desktop-$V-win.zip")
+          ls -la "${FILES[@]}"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${FILES[@]}" --title "NetCart Desktop $V" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

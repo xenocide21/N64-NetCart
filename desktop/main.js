@@ -15,7 +15,7 @@ if (process.env.NETCART_USER_DATA) app.setPath("userData", path.resolve(process.
 
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
-  rom: "", name: "", port: 6464, joinAddress: "", recentServers: [],
+  rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
   scale: "fit", smoothing: true, volume: 0.8, showFps: true,
 };
 
@@ -36,6 +36,60 @@ function localAddresses() {
     for (const a of list || []) if (a.family === "IPv4" && !a.internal) out.push({ name, address: a.address });
   }
   return out;
+}
+
+// ---- ROM library: every playable N64 ROM in a folder (and its subfolders)
+const ROM_EXT = /\.(z64|n64|v64)$/i;
+const MAX_DEPTH = 4, MAX_ROMS = 5000;
+
+// A ROM's first word tells its byte order: big-endian .z64, half-word
+// swapped .v64, or word swapped .n64. Anything else is not an N64 ROM.
+const ORDER = { 0x80371240: "z64", 0x37804012: "v64", 0x40123780: "n64" };
+function toNative(buf, order) {
+  const b = Buffer.from(buf);
+  if (order === "v64") b.swap16();
+  else if (order === "n64") b.swap32();
+  return b;
+}
+
+// Title from the header (0x20, 20 bytes), and whether the ROM carries the
+// "ORION-NETCART:<spec>:<title>" tag NetCart games append at their end.
+async function romInfo(file) {
+  const fh = await fs.promises.open(file, "r");
+  try {
+    const { size } = await fh.stat();
+    if (size < 0x1000) return null;
+    const head = Buffer.alloc(0x40);
+    await fh.read(head, 0, 0x40, 0);
+    const order = ORDER[head.readUInt32BE(0)];
+    if (!order) return null;
+    const title = toNative(head, order).subarray(0x20, 0x34).toString("latin1").replace(/[^\x20-\x7e]/g, "").trim();
+    const tail = Buffer.alloc(Math.min(512, size));
+    await fh.read(tail, 0, tail.length, size - tail.length);
+    const m = /ORION-NETCART:\d+:([\x20-\x7e]*)/.exec(toNative(tail, order).toString("latin1"));
+    return { path: file, file: path.basename(file), title: (m && m[1].trim()) || title, size, netcart: !!m };
+  } finally { await fh.close(); }
+}
+
+async function listRoms(dir) {
+  const roms = [];
+  if (!dir) return { roms, error: null };
+  try { await fs.promises.access(dir); } catch (e) { return { roms, error: `The folder ${dir} is not there any more.` }; }
+  const walk = async (d, depth) => {
+    let entries = [];
+    try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch (e) { return; }
+    for (const ent of entries) {
+      if (roms.length >= MAX_ROMS || ent.name.startsWith(".")) continue;
+      const p = path.join(d, ent.name);
+      if (ent.isDirectory()) { if (depth < MAX_DEPTH) await walk(p, depth + 1); }
+      else if (ent.isFile() && ROM_EXT.test(ent.name)) {
+        try { const info = await romInfo(p); if (info) roms.push(info); } catch (e) {}
+      }
+    }
+  };
+  await walk(dir, 0);
+  roms.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }) || a.file.localeCompare(b.file));
+  return { roms, error: null };
 }
 
 let win;
@@ -78,6 +132,11 @@ ipcMain.handle("rom:choose", async () => {
   });
   return r.canceled ? null : r.filePaths[0];
 });
+ipcMain.handle("rom:chooseDir", async () => {
+  const r = await dialog.showOpenDialog(win, { title: "Choose your ROM folder", properties: ["openDirectory"] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("rom:list", (e, dir) => listRoms(dir));
 ipcMain.handle("rom:read", (e, file) => {
   const b = fs.readFileSync(file);
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
