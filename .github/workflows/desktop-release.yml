@@ -1,7 +1,8 @@
 name: NetCart Desktop release
 
 # Pushing a tag desktop-v<version> (for example desktop-v0.2.0) builds the
-# Windows installer and portable zip and publishes them as a GitHub release,
+# Windows installer and portable zip, and the Linux AppImage and tar.gz, and
+# publishes them as a GitHub release,
 # with that version's CHANGELOG.md section as its notes. The version must
 # match desktop/package.json. A release made by hand on GitHub's website
 # with such a tag gets its files the same way.
@@ -55,3 +56,30 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "${FILES[@]}" --title "NetCart Desktop $V" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+
+  linux:
+    # after the Windows job, which creates the release
+    needs: release
+    if: startsWith(github.ref_name, 'desktop-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build AppImage and tar.gz
+        working-directory: desktop
+        run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#desktop-v}"
+          FILES=("desktop/dist/NetCart-Desktop-$V-linux-x86_64.AppImage" "desktop/dist/NetCart-Desktop-$V-linux-x64.tar.gz")
+          ls -la "${FILES[@]}"
+          gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber

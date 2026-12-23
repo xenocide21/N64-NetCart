@@ -98,7 +98,17 @@ cd desktop
 npm install
 npm start                # run from source
 npm run dist:win         # Windows installer + portable zip in dist/ (the installer needs Windows or Wine)
+npx electron-builder --linux AppImage tar.gz --x64   # Linux AppImage + tar.gz in dist/
 ```
+
+On Linux, `chmod +x` the AppImage and run it. Ubuntu 24.04 and later block
+Chromium's sandbox for programs outside the package manager; if the app
+closes at once, start it with `--no-sandbox`.
+
+A ROM given on the command line (`netcart-desktop game.z64`, or
+`"NetCart Desktop.exe" game.z64`) opens as the chosen game, and its folder
+becomes the ROM folder if none is set. A game can ship next to the app with
+a one-line launcher.
 
 The **NetCart Desktop** GitHub Actions workflow builds the Windows installer
 and zip on every push that touches the app; download them from the run's

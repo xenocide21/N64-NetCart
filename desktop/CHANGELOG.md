@@ -4,6 +4,16 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.2.1 (2026-12-23)
+
+- **Linux build**: an AppImage and a tar.gz for x86-64 Linux, published with
+  each release next to the Windows installer and zip. If it closes at once
+  on Ubuntu 24.04 or later (which blocks Chromium's sandbox for apps outside
+  its package manager), start it with `--no-sandbox`.
+- A ROM named on the command line (`"NetCart Desktop.exe" game.z64`) opens as
+  the chosen game, and its folder becomes the ROM folder if none is set, so a
+  game can ship with the app and a one-click launcher.
+
 ## 0.2.0 (2026-12-23)
 
 - **ROM library.** Choose your ROM folder and every playable N64 ROM in it

@@ -1,7 +1,7 @@
 {
   "name": "netcart-desktop",
   "productName": "NetCart Desktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Desktop N64 emulator with NetCart online play, built on the NetCart reference core",
   "main": "main.js",
   "license": "MIT",
@@ -53,8 +53,12 @@
       "allowToChangeInstallationDirectory": true
     },
     "linux": {
+      "artifactName": "NetCart-Desktop-${version}-linux-${arch}.${ext}",
+      "executableName": "netcart-desktop",
+      "category": "Game",
       "target": [
-        "AppImage"
+        "AppImage",
+        "tar.gz"
       ]
     }
   },

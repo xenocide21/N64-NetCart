@@ -147,5 +147,25 @@ ipcMain.handle("window:fullscreen", (e, on) => {
 });
 ipcMain.handle("window:title", (e, t) => win.setTitle(t ? `${t} - NetCart Desktop` : "NetCart Desktop"));
 
-app.whenReady().then(createWindow);
+// A ROM named on the command line ("NetCart Desktop" game.z64) becomes the
+// chosen game, and its folder the ROM folder if none is set: a game can ship
+// with the app and a one-click launcher.
+function romFromArgs() {
+  const args = process.argv.slice(app.isPackaged ? 1 : 2);
+  for (const a of args) {
+    if (a.startsWith("-") || !/\.(z64|n64|v64)$/i.test(a)) continue;
+    const p = path.resolve(a);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+app.whenReady().then(() => {
+  const rom = romFromArgs();
+  if (rom) {
+    const s = loadSettings();
+    saveSettings({ ...s, rom, romDir: s.romDir || path.dirname(rom) });
+  }
+  createWindow();
+});
 app.on("window-all-closed", () => app.quit());
