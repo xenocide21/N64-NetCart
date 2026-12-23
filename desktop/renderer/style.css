@@ -63,7 +63,7 @@ input[type=text]:focus, input[type=number]:focus { border-color: var(--accent); 
 /* ---------- game ---------- */
 #game { position: relative; background: #000; display: grid; place-items: center; overflow: hidden; cursor: none; }
 #game.cursor { cursor: default; }
-#screen { display: block; background: #000; }
+#screen, #gl-screen { display: block; background: #000; }
 #screen.pixelated { image-rendering: pixelated; }
 .hud { position: absolute; top: 8px; right: 10px; display: flex; gap: 8px; font: 12px/1 ui-monospace, Consolas, monospace; pointer-events: none; }
 .hud span:empty { display: none; }

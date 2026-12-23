@@ -13,6 +13,7 @@ let pad = { mask: 0, ax: 0, ay: 0 };
 let savePath = null, sramSaved = null, lastSramCheck = 0;
 let fps = 60, next = 0, frames = 0, fpsT0 = 0, fpsShown = 0;
 let netState = null;
+let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-screen
 
 const post = (m, t) => self.postMessage(m, t || []);
 const log = (text) => post({ type: "log", text });
@@ -23,14 +24,42 @@ const CORE_VARS = {
   "mupen64plus-astick-deadzone": "0",       // the window applies its own deadzone
   "mupen64plus-astick-sensitivity": "100",  // full stick range (+-80)
   "mupen64plus-pak1": "none",
-  // Draw every game in software (Angrylion RDP, CXD4 RSP). The core's
-  // hardware renderer, GLideN64, needs a WebGL context on a page canvas, and
-  // this worker has none, so commercial games failed to load ("libretro
-  // frontend doesn't have OpenGL support"). libdragon homebrew already runs
-  // on these two, so it is unchanged.
+};
+// Commercial games draw with GLideN64 (WebGL) and the HLE RSP, as on Orion's
+// web player: the window hands this worker a canvas (OffscreenCanvas) that
+// the core knows as "#screen". GL works only on the thread that made the
+// context, and the threaded core runs the N64 on threads of its own, so these
+// games use the single-threaded core. libdragon homebrew (NCO, DamN64) always
+// draws in software (Angrylion RDP, CXD4 RSP); the core picks that itself.
+// When WebGL is missing, or NETCART_RENDERER=software, every game draws in
+// software, on the threaded core where it can.
+const SOFTWARE_VARS = {
   "mupen64plus-rdp-plugin": "angrylion",
   "mupen64plus-rsp-plugin": "cxd4",
 };
+const HARDWARE_VARS = {
+  "mupen64plus-rdp-plugin": "gliden64",
+  "mupen64plus-rsp-plugin": "hle",
+};
+
+// The core's own test (orion_is_libdragon): "libdragon" in the first 4 MB,
+// in native byte order (.v64 is half-word swapped, .n64 word swapped).
+function isLibdragon(rom) {
+  const n = Math.min(rom.length, 0x400000), magic = (rom[0] << 24 | rom[1] << 16 | rom[2] << 8 | rom[3]) >>> 0;
+  const swap = magic === 0x37804012 ? 1 : magic === 0x40123780 ? 3 : 0;
+  const pat = [...Buffer.from("libdragon")];
+  for (let i = 0; i + pat.length <= n; i++) {
+    let k = 0;
+    while (k < pat.length && rom[(i + k) ^ swap] === pat[k]) k++;
+    if (k === pat.length) return true;
+  }
+  return false;
+}
+
+function webgl2() {
+  try { return typeof OffscreenCanvas === "function" && !!new OffscreenCanvas(1, 1).getContext("webgl2"); }
+  catch (e) { return false; }
+}
 
 self.onmessage = (e) => {
   const m = e.data;
@@ -50,18 +79,19 @@ function fail(err) {
 
 async function start(m) {
   const { paths } = m;
-  M = await loadCore(paths, m.compat);
-  for (const d of ["/system", "/saves", "/rom"]) try { M.FS.mkdir(d); } catch (e) {}
-  M._or_init();
-  for (const [k, v] of Object.entries(CORE_VARS)) M._or_set_var(M.stringToNewUTF8(k), M.stringToNewUTF8(v));
-
   const rom = new Uint8Array(m.rom);
-  M.FS.writeFile("/rom/game.z64", rom);
-  const p = M.stringToNewUTF8("/rom/game.z64");
-  let ok;
-  if (M._or_need_fullpath()) ok = M._or_load(p, 0, 0);
-  else { const d = M._malloc(rom.length); M.HEAPU8.set(rom, d); ok = M._or_load(p, d, rom.length); }
-  if (!ok) throw new Error("The emulator could not load this ROM.");
+  log(`renderer: canvas ${!!m.glCanvas}, libdragon ROM ${isLibdragon(rom)}, WebGL 2 ${webgl2()}`);
+  if (m.glCanvas && !isLibdragon(rom) && process.env.NETCART_RENDERER !== "software" && webgl2()) {
+    try {
+      M = await boot(paths, true, rom, HARDWARE_VARS, m.glCanvas);
+      hw = !!M && !!M._or_hw();
+      if (M && !hw) M = null;
+    } catch (e) { M = null; log(`hardware renderer failed: ${e && e.message}`); }
+    if (hw) log("renderer: GLideN64 (WebGL)");
+    else log("renderer: hardware renderer did not start, drawing in software");
+  }
+  if (!M) M = await boot(paths, m.compat, rom, SOFTWARE_VARS, null);
+  if (!M) throw new Error("The emulator could not load this ROM.");
   fps = M._or_fps() || 60;
 
   // battery saves (SRAM / EEPROM / flash, whatever the core exposes)
@@ -73,8 +103,24 @@ async function start(m) {
 
   post({ type: "started", fps, aspect: M._or_aspect() || 4 / 3, sampleRate: M._or_sample_rate() || 44100,
          port: hub ? hub.port : null });
+  post({ type: "renderer", hw });
   running = true; next = fpsT0 = performance.now();
   loop();
+}
+
+// Loads a core and the ROM on it; null when the core refuses the ROM.
+async function boot(paths, compat, rom, vars, glCanvas) {
+  const core = await loadCore(paths, compat);
+  if (glCanvas) core.specialHTMLTargets["#screen"] = glCanvas;   // the canvas Orion's frontend draws on
+  for (const d of ["/system", "/saves", "/rom"]) try { core.FS.mkdir(d); } catch (e) {}
+  core._or_init();
+  for (const [k, v] of Object.entries({ ...CORE_VARS, ...vars })) core._or_set_var(core.stringToNewUTF8(k), core.stringToNewUTF8(v));
+  core.FS.writeFile("/rom/game.z64", rom);
+  const p = core.stringToNewUTF8("/rom/game.z64");
+  let ok;
+  if (core._or_need_fullpath()) ok = core._or_load(p, 0, 0);
+  else { const d = core._malloc(rom.length); core.HEAPU8.set(rom, d); ok = core._or_load(p, d, rom.length); }
+  return ok ? core : null;
 }
 
 // The threaded core (vendor/core-mt) is about 40% faster: the RDP draws on
@@ -167,6 +213,7 @@ function runFrame(now) {
 }
 
 function sendFrame() {
+  if (hw) return;                         // GLideN64 has drawn on #gl-screen already
   const w = M._or_fb_w(), h = M._or_fb_h();
   if (!w || !h) return;
   const px = new Uint8ClampedArray(w * h * 4);

@@ -135,7 +135,20 @@ async function launch(mode, compat) {
   worker = new Worker("emu-worker.js");
   worker.onmessage = (e) => onWorker(e.data);
   worker.onerror = (e) => onWorker({ type: "error", text: e.message || "The emulator stopped." });
-  worker.postMessage({ type: "start", paths, compat: !!compat, rom: romData, romName: session.romName, ...opts }, [romData]);
+  // A canvas the worker can draw on with WebGL, for games on the hardware
+  // renderer (GLideN64): commercial games. A canvas hands over its drawing
+  // only once, so each session gets a new one.
+  const glCanvas = newGlCanvas();
+  const transfer = [romData];
+  if (glCanvas) transfer.push(glCanvas);
+  worker.postMessage({ type: "start", paths, compat: !!compat, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+}
+
+function newGlCanvas() {
+  const old = $("#gl-screen"), c = document.createElement("canvas");
+  c.id = "gl-screen"; c.hidden = true;
+  old.replaceWith(c);
+  try { return c.transferControlToOffscreen(); } catch (e) { return null; }
 }
 
 // ---------------------------------------------------------------- session
@@ -168,6 +181,11 @@ function onWorker(m) {
     }
     break;
   case "frame": frame = m; session.gotFrame = true; break;
+  case "renderer":
+    // the hardware renderer draws on #gl-screen itself
+    session.hw = m.hw; session.gotFrame = true;
+    canvas.hidden = m.hw; $("#gl-screen").hidden = !m.hw;
+    break;
   case "audio": if (audio) audio.node.port.postMessage({ samples: m.samples }, [m.samples.buffer]); break;
   case "status": showStatus(m); break;
   case "log": console.log(m.text); break;
@@ -188,6 +206,7 @@ function endSession() {
   }
   stopAudio();
   session = null; frame = null; paused = false;
+  canvas.hidden = false; $("#gl-screen").hidden = true;
   input.enabled = true;
   $("#pause").hidden = true; $("#controls").hidden = true;
   $("#game").hidden = true; $("#launcher").hidden = false;
@@ -247,7 +266,7 @@ function fit() {
   const W = innerWidth, H = innerHeight, aspect = session.aspect || 4 / 3;
   let w = W, h = W / aspect;
   if (h > H) { h = H; w = H * aspect; }
-  canvas.style.width = `${Math.floor(w)}px`; canvas.style.height = `${Math.floor(h)}px`;
+  for (const c of [canvas, $("#gl-screen")]) { c.style.width = `${Math.floor(w)}px`; c.style.height = `${Math.floor(h)}px`; }
 }
 
 let lastDrawn = null;
