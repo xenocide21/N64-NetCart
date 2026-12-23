@@ -382,3 +382,43 @@
  
     if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
     {
+--- a/mupen64plus-rsp-cxd4/su.c
++++ b/mupen64plus-rsp-cxd4/su.c
+@@ -52,10 +52,28 @@
+ 
+ int MF_SP_STATUS_TIMEOUT;
+ 
++/* Orion: instructions run in the current time slice (see run_task). */
++static u32 orion_budget;
++
+ void SP_CP0_MF(unsigned int rt, unsigned int rd)
+ {
+     SR[rt] = *(CR[rd %= NUMBER_OF_CP0_REGISTERS]);
+     SR[zero] = 0x00000000;
++    {
++        /* Orion: a time-sliced RSP program that reads the same status register and gets the
++         * same value 16 times in a row, a few instructions apart, is waiting on the CPU or the
++         * RDP (rdpq/rspq polling loops). End the slice there: it resumes on the next one, as
++         * it would after a short wait on hardware. Without this the spin ran up to 200,000
++         * instructions a slice, ~75x the real RSP's pace, and cost the host most of its time. */
++        extern int orion_rsp_timeslice;
++        static u32 last_at, last_val; static unsigned last_rd = ~0u, spins;
++        if (orion_rsp_timeslice) {
++            if (rd == last_rd && SR[rt] == last_val && orion_budget - last_at < 40) {
++                if (++spins >= 16) { spins = 0; orion_budget = 200000; }
++            } else spins = 0;
++            last_rd = rd; last_val = SR[rt]; last_at = orion_budget;
++        }
++    }
+     if (rd == 0x7) {
+         if (CFG_MEND_SEMAPHORE_LOCK == 0)
+             return;
+@@ -2017,7 +2035,7 @@
+     register u32 PC;
+ 
+     extern int orion_rsp_timeslice;
+-    u32 orion_budget = 0;
++    orion_budget = 0;
+ 
+     PC = FIT_IMEM(GET_RCP_REG(SP_PC_REG));
+     for (;;) {

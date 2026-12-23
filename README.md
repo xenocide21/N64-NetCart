@@ -82,16 +82,23 @@ to mupen64plus-libretro-nx (tested on the Orion build of 8623e490a8) and add
 unchanged.
 
 `reference-emulator/dist-mt` is the same core built with threads, which
-NetCart Desktop uses when it can (about 40-75% faster). It computes exactly
-what the single-threaded core does: the same RAM and picture, frame for
-frame. To build it, start from Orion's core tree (its patch already applied)
+NetCart Desktop uses when it can (about 40-75% faster, and about three
+times faster in libdragon games whose RSP polls, see step 1). Otherwise it
+computes exactly what the single-threaded core does: the same RAM and
+picture, frame for frame. To build it, start from Orion's core tree (its patch already applied)
 and Emscripten 3.1.52, then:
 
 1. Apply `netcart-reference-core.patch`, then `netcart-threaded-core.patch`.
    The second patch adds a libco on POSIX threads, so the core needs no
    Asyncify. It also lets Angrylion's workers draw RDP batches while the CPU
    and RSP go on (option `mupen64plus-angrylion-async`, default on), and
-   turns off SIMDe's NEON for xxHash.
+   turns off SIMDe's NEON for xxHash. And in libdragon games the RSP ends
+   its time slice when it is polling a status register (the same register
+   and value 16 times in a row, a few instructions apart): it was emulating
+   that wait at about 75 times the real RSP's pace, up to 200,000
+   instructions a slice. DamN64, whose RSP waits like this while the map
+   scrolls, went from 15 to over 50 fps; NCO's pictures are unchanged.
+   Games whose RSP polls can differ in timing from the single-threaded core.
 2. Build with `emmake make platform=emscripten GLES3=1 LLE=1 HAVE_THR_AL=1
    HAVE_NETCART_REF=1 CPUOPTS="-O3 -pthread -msimd128 -DXXH_VECTOR=0" -j8`.
 3. Build `mupen64plus-rsp-cxd4/rsp.c` again with `-DARCH_MIN_SSE2 -msse2`
