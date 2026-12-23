@@ -23,6 +23,13 @@ const CORE_VARS = {
   "mupen64plus-astick-deadzone": "0",       // the window applies its own deadzone
   "mupen64plus-astick-sensitivity": "100",  // full stick range (+-80)
   "mupen64plus-pak1": "none",
+  // Draw every game in software (Angrylion RDP, CXD4 RSP). The core's
+  // hardware renderer, GLideN64, needs a WebGL context on a page canvas, and
+  // this worker has none, so commercial games failed to load ("libretro
+  // frontend doesn't have OpenGL support"). libdragon homebrew already runs
+  // on these two, so it is unchanged.
+  "mupen64plus-rdp-plugin": "angrylion",
+  "mupen64plus-rsp-plugin": "cxd4",
 };
 
 self.onmessage = (e) => {

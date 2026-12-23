@@ -472,3 +472,51 @@ diff -ruN pa/mupen64plus-core/src/device/device.h pb/mupen64plus-core/src/device
  
      struct game_controller controllers[GAME_CONTROLLERS_COUNT];
      struct biopak biopaks[GAME_CONTROLLERS_COUNT];
+--- a/mupen64plus-rsp-cxd4/su.c
++++ b/mupen64plus-rsp-cxd4/su.c
+@@ -52,10 +52,30 @@
+ 
+ int MF_SP_STATUS_TIMEOUT;
+ 
++/* Orion: the slice's instruction count when this status read ran (set by run_task), and
++ * whether the read found the RSP polling (run_task then ends the slice). */
++static u32 orion_now;
++static int orion_spin_exit;
++
+ void SP_CP0_MF(unsigned int rt, unsigned int rd)
+ {
+     SR[rt] = *(CR[rd %= NUMBER_OF_CP0_REGISTERS]);
+     SR[zero] = 0x00000000;
++    {
++        /* Orion: a time-sliced RSP program that reads the same status register and gets the
++         * same value 16 times in a row, a few instructions apart, is waiting on the CPU or the
++         * RDP (rdpq/rspq polling loops). End the slice there: it resumes on the next one, as
++         * it would after a short wait on hardware. Without this the spin ran up to 200,000
++         * instructions a slice, ~75x the real RSP's pace, and cost the host most of its time. */
++        extern int orion_rsp_timeslice;
++        static u32 last_at, last_val; static unsigned last_rd = ~0u, spins;
++        if (orion_rsp_timeslice) {
++            if (rd == last_rd && SR[rt] == last_val && orion_now - last_at < 40) {
++                if (++spins >= 16) { spins = 0; orion_spin_exit = 1; }
++            } else spins = 0;
++            last_rd = rd; last_val = SR[rt]; last_at = orion_now;
++        }
++    }
+     if (rd == 0x7) {
+         if (CFG_MEND_SEMAPHORE_LOCK == 0)
+             return;
+@@ -2098,9 +2118,14 @@
+             LUI(inst_word);
+             break;
+         case 020:
++            orion_now = orion_budget;
+             COP0(inst_word);
+             if (GET_RCP_REG(SP_STATUS_REG) & SP_STATUS_HALT)
+                 goto RSP_halted_CPU_exit_point;
++            if (orion_spin_exit) {        /* Orion: polling, see SP_CP0_MF */
++                orion_spin_exit = 0;
++                goto RSP_halted_CPU_exit_point;
++            }
+             break;
+         case 022:
+             COP2(inst_word);

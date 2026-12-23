@@ -64,6 +64,13 @@ C_RIGHT STICK_UP STICK_DOWN STICK_LEFT STICK_RIGHT STICK_HALF`.
 Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
 `settings.json`.
 
+Every game is drawn in software (Angrylion), as libdragon homebrew always
+was. The core's hardware renderer (GLideN64) needs WebGL on a page canvas,
+which the emulator's worker doesn't have, so commercial games used to fail
+to load. In software they run, but slower: Ocarina of Time's title screen
+runs at about 42 fps on the threaded core on a 4-core cloud Xeon, 22 on the
+single-threaded one. No BIOS is needed for any game.
+
 ## Building
 
 ```bash
