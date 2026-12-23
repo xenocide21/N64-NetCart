@@ -13,6 +13,10 @@ The window shows its version at the bottom of the launcher.
 - A ROM named on the command line (`"NetCart Desktop.exe" game.z64`) opens as
   the chosen game, and its folder becomes the ROM folder if none is set, so a
   game can ship with the app and a one-click launcher.
+- The launcher fits the window without scrolling: games on the left (the
+  ROM list fills the height and scrolls by itself), player name in the
+  header, mode and start on the right. The window's smallest size is now
+  800x600.
 
 ## 0.2.0 (2026-12-23)
 

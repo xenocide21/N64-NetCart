@@ -14,8 +14,18 @@ input { font: inherit; }
 .screen { height: 100%; }
 
 /* ---------- launcher ---------- */
-#launcher { max-width: 720px; margin: 0 auto; padding: 32px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
-.brand { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+/* Two columns that fill the window: games on the left (the ROM list takes the
+   spare height and scrolls by itself), name, mode and start on the right. */
+#launcher { box-sizing: border-box; max-width: 1240px; margin: 0 auto; padding: 20px 24px 14px; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px 18px; }
+.brand { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; }
+.name-field { margin-left: auto; width: min(300px, 40%); }
+.games { min-height: 0; }
+.library-field { flex: 1; min-height: 0; }
+.library-field > .library { flex: 1; min-height: 0; }
+.empty { margin: 4px 0 0; }
+.library:not([hidden]) ~ .empty { display: none; }
+.side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .brand h1 { margin: 0; font-size: 24px; letter-spacing: .3px; }
 .brand .sub { margin: 0; color: var(--muted); }
 .logo { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #2a5bd7, #19a3c4); display: grid; place-items: center; }
@@ -43,8 +53,8 @@ input[type=text]:focus, input[type=number]:focus { border-color: var(--accent); 
 .btn:disabled { opacity: .5; cursor: default; }
 .go { align-self: flex-start; min-width: 160px; }
 
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.mode { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mode { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
 .mode b { font-size: 15px; }
 .mode small { color: var(--muted); }
 .mode[aria-selected=true] { border-color: var(--accent); background: #15233d; box-shadow: inset 0 0 0 1px var(--accent); }
@@ -59,7 +69,7 @@ input[type=text]:focus, input[type=number]:focus { border-color: var(--accent); 
 .library { display: flex; flex-direction: column; gap: 8px; }
 input[type=search] { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 11px; outline: none; }
 input[type=search]:focus { border-color: var(--accent); }
-.rom-list { max-height: 280px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; }
+.rom-list { flex: 1; min-height: 80px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; }
 .rom-list:empty { display: none; }
 .rom-item { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 7px 12px; cursor: pointer; }
 .rom-item:last-child { border-bottom: 0; }
@@ -70,7 +80,7 @@ input[type=search]:focus { border-color: var(--accent); }
 .rom-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rom-item[aria-selected=true] { background: #15233d; box-shadow: inset 3px 0 0 var(--accent); }
 .error { margin: 0; color: #ffc2c2; background: #3a1820; border: 1px solid #6a2a36; border-radius: 8px; padding: 10px 12px; }
-.foot { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 8px; }
+.foot { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
 .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
 
 /* ---------- game ---------- */
@@ -99,4 +109,22 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 th { color: var(--muted); font-weight: 600; font-size: 13px; }
 code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 
-@media (max-width: 600px) { .modes { grid-template-columns: 1fr; } }
+/* smaller windows: even columns, one-line mode tabs, less padding */
+@media (max-width: 1000px) {
+  #launcher { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 16px 18px 12px; gap: 12px 14px; }
+  .mode small { display: none; }
+  .card { padding: 14px 16px; gap: 10px; }
+}
+@media (max-height: 680px) {
+  .brand .sub { display: none; }
+  .logo { width: 36px; height: 36px; }
+  .brand h1 { font-size: 21px; }
+}
+/* a very narrow window: one column, and the page scrolls */
+@media (max-width: 720px) {
+  #launcher { display: flex; flex-direction: column; overflow-y: auto; }
+  .side { overflow: visible; }
+  .name-field { width: 100%; margin: 0; }
+  .brand { flex-wrap: wrap; }
+  .rom-list { flex: none; max-height: 260px; }
+}

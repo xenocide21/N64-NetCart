@@ -95,7 +95,7 @@ async function listRoms(dir) {
 let win;
 function createWindow() {
   win = new BrowserWindow({
-    width: 1024, height: 800, minWidth: 640, minHeight: 520,
+    width: 1024, height: 800, minWidth: 800, minHeight: 600,
     backgroundColor: "#0b1220", title: "NetCart Desktop",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),

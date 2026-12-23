@@ -16,10 +16,14 @@
       <h1>NetCart Desktop</h1>
       <p class="sub">N64 emulator with NetCart online play</p>
     </div>
+    <label class="field name-field">
+      <span>Player name <small>(shown in online lobbies)</small></span>
+      <input id="name" type="text" maxlength="16" placeholder="CAPTAIN" spellcheck="false">
+    </label>
   </header>
 
-  <section class="card">
-    <div class="field">
+  <section class="card games">
+    <div class="field library-field">
       <span>Your ROMs <small>(every N64 ROM in a folder and its subfolders)</small></span>
       <div class="row">
         <input id="rom-dir" type="text" readonly placeholder="Choose the folder your ROMs are in">
@@ -31,6 +35,7 @@
         <div id="rom-list" class="rom-list" role="listbox" aria-label="ROMs"></div>
         <p id="rom-note" class="muted"></p>
       </div>
+      <p id="library-empty" class="muted empty">Choose the folder your ROMs are in, and every game in it appears here.</p>
     </div>
     <label class="field">
       <span>Game <small>(pick it in the list, double-click to start, or choose any file)</small></span>
@@ -39,11 +44,9 @@
         <button id="choose-rom" class="btn">Choose ROM…</button>
       </div>
     </label>
-    <label class="field">
-      <span>Player name <small>(shown in online lobbies)</small></span>
-      <input id="name" type="text" maxlength="16" placeholder="CAPTAIN" spellcheck="false">
-    </label>
   </section>
+
+  <div class="side">
 
   <nav class="modes" role="tablist">
     <button class="mode" data-mode="offline" role="tab">
@@ -87,6 +90,7 @@
   </section>
 
   <p id="launch-error" class="error" role="alert" hidden></p>
+  </div>
 
   <footer class="foot">
     <button id="show-controls" class="link">Controls</button>
