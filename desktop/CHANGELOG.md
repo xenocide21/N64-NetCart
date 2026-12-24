@@ -4,7 +4,7 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## Unreleased
+## 0.2.2 (2026-12-23)
 
 - **Sound no longer breaks up when a game runs below full speed.** The player
   used to fill the gaps with silence, which crackled even at 97% speed. It now
