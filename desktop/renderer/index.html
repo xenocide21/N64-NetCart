@@ -89,6 +89,16 @@
     <button class="btn primary go" data-go="join">Connect</button>
   </section>
 
+  <label class="field core-field">
+    <span>Emulator core</span>
+    <select id="core">
+      <option value="auto">Automatic</option>
+      <option value="ares">ares</option>
+      <option value="mupen">Mupen64Plus</option>
+    </select>
+    <small id="core-note"></small>
+  </label>
+
   <p id="launch-error" class="error" role="alert" hidden></p>
   </div>
 
@@ -114,6 +124,7 @@
   <div class="dialog">
     <h2>Paused</h2>
     <p id="pause-net" class="muted"></p>
+    <p id="pause-core" class="muted"></p>
     <div class="stack">
       <button class="btn primary" data-act="resume">Resume</button>
       <button class="btn" data-act="fullscreen">Fullscreen (F11)</button>

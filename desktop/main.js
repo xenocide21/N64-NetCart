@@ -15,7 +15,7 @@ if (process.env.NETCART_USER_DATA) app.setPath("userData", path.resolve(process.
 
 // A test version (0.3.0-test.1) keeps settings and saves of its own: a copy of
 // the normal ones, made the first time it starts. The normal ones stay as they are.
-if (/-test/.test(app.getVersion())) {
+if (/-test/.test(app.getVersion()) && !process.env.NETCART_USER_DATA) {
   const normal = app.getPath("userData"), own = normal + " (test)";
   if (!fs.existsSync(own)) {
     fs.mkdirSync(own, { recursive: true });
@@ -29,7 +29,7 @@ if (/-test/.test(app.getVersion())) {
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
   rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
-  scale: "fit", smoothing: true, volume: 0.8, showFps: true,
+  core: "auto", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
 };
 
 function loadSettings() {

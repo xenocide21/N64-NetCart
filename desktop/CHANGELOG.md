@@ -4,6 +4,21 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.3.0 (2026-12-24)
+
+- **A second emulator core: ares.** It runs the N64's code natively and draws
+  on the graphics card (Vulkan), so demanding homebrew holds full speed where
+  the old core slowed down: Street Racer 64 plays its opening film at a solid
+  60 on a Ryzen 9 6900HX laptop. NetCart online play works on it, also with
+  players on the other core or on older versions.
+- **Choose your core.** The launcher has an Emulator core setting: Automatic
+  (ares for homebrew, Mupen64Plus for commercial games), ares, or Mupen64Plus.
+  Both use the same saves. The pause menu shows which one is running. On a PC
+  without Vulkan the app plays on Mupen64Plus. ares comes with the Windows
+  version; the Linux one has Mupen64Plus only for now.
+- **Saves reach the disk within a second** of the game writing them (it was
+  five), also while paused, so closing the window right after saving is safe.
+
 ## 0.2.3 (2026-12-24)
 
 - **Fixes "RangeError: Invalid typed array length" when a game starts.** If the

@@ -72,7 +72,23 @@ C_RIGHT STICK_UP STICK_DOWN STICK_LEFT STICK_RIGHT STICK_HALF`.
 Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
 `settings.json`.
 
-Two renderers, picked for each ROM:
+## Emulator cores
+
+The launcher's **Emulator core** choice:
+
+- **Automatic** (the default): ares for libdragon homebrew, Mupen64Plus for
+  commercial games.
+- **ares**: the N64 core of [ares](https://ares-emu.net) as native code
+  (`native/`). It translates the N64's code and draws on the graphics card
+  with Vulkan, so it is the fastest. Commercial games start on it too, but
+  have not been tested. Without Vulkan the app plays on Mupen64Plus instead
+  and says so.
+- **Mupen64Plus**: WebAssembly, runs on any PC.
+
+Both use the same save files and the same NetCart online play. The pause menu
+shows which core is running.
+
+Mupen64Plus has two renderers, picked for each ROM:
 
 - **libdragon homebrew** (Naval Combat Operations, DamN64 and others) draws in
   software (Angrylion RDP, CXD4 RSP) on the threaded core.
@@ -160,11 +176,12 @@ npm run test:net   # 4 consoles in one process, real UDP through a hub on localh
 npm run test:app   # 2 copies of the app (host + guest) driven by keyboard into one lobby (needs Playwright and xvfb)
 xvfb-run -a node test/app-library.js <ROM folder>   # the ROM library lists, searches and starts games
 xvfb-run -a node test/app-1p.js <ROM>               # one game offline: renderer and fps
+xvfb-run -a node test/app-save.js <ROM> <save.srm>  # a save survives loading, playing and closing the window
 ```
 
 ## Known limits
 
-- The emulator is WebAssembly. For homebrew it draws in software (Angrylion), and the app
+- Mupen64Plus is WebAssembly. For homebrew it draws in software (Angrylion), and the app
   runs the threaded core (`vendor/core-mt`): the RDP draws on several threads.
   If that core cannot start, it falls back to the single-threaded one, and
   `NETCART_CORE=compat` forces that one. The N64 CPU and RSP still share one

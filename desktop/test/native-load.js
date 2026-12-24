@@ -13,6 +13,14 @@ for (let round = 1; round <= 2; round++) {
     console.log(`round ${round}: ${e.message} (the app falls back to the WebAssembly cores)`);
     continue;
   }
+  // a save the app puts in place reaches the console and stays there
+  const size = M._or_sram_size(), put = M._or_sram();
+  const save = Uint8Array.from({ length: size }, (x, i) => (i * 7 + round) & 255);
+  M.HEAPU8.set(save, put);
+  M._or_sram();
+  const kept = M.HEAPU8.slice(put, put + size);
+  if (Buffer.compare(kept, save)) { console.log(`round ${round}: the loaded save was LOST`); process.exitCode = 1; }
+  M.HEAPU8.fill(0, put, put + size);
   let sound = 0;
   for (let f = 0; f < 200; f++) { M._or_run(); sound += M._or_audio_frames(); M._or_audio_clear(); }
   const w = M._or_fb_w(), h = M._or_fb_h(), at = M._or_fb();

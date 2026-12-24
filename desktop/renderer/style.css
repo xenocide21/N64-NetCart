@@ -37,6 +37,10 @@ input { font: inherit; }
 .field > span { font-size: 13px; color: var(--muted); }
 .field small { color: var(--muted); }
 .field.narrow { max-width: 160px; }
+.core-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; }
+.core-field small { grid-column: 1 / -1; }
+select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; outline: none; }
+select:focus { border-color: var(--accent); }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; min-width: 0; }
 input[type=text], input[type=number] {

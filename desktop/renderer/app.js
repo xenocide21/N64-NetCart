@@ -11,6 +11,12 @@ const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", 
 let settings, paths, input;
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
+const CORE_NOTES = {
+  auto: "ares for homebrew, Mupen64Plus for commercial games.",
+  ares: "Fastest. Draws on your graphics card and needs Vulkan. Commercial games are not tested on it yet.",
+  mupen: "Runs on any PC, but slower with homebrew.",
+};
+const CORE_NAMES = { native: "ares", threaded: "Mupen64Plus", "single-threaded": "Mupen64Plus (single-threaded)" };
 const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
 
 // ---------------------------------------------------------------- launcher
@@ -25,6 +31,11 @@ async function init() {
   $("#name").value = settings.name || "";
   $("#port").value = settings.port || 6464;
   $("#join-address").value = settings.joinAddress || "";
+  if (!CORE_NOTES[settings.core]) settings.core = "auto";
+  $("#core").value = settings.core;
+  const coreNote = () => { $("#core-note").textContent = CORE_NOTES[settings.core]; };
+  coreNote();
+  $("#core").addEventListener("change", () => { settings.core = $("#core").value; coreNote(); save({ core: settings.core }); });
   $("#volume").value = settings.volume;
   $("#show-fps").checked = settings.showFps;
 
@@ -191,7 +202,7 @@ async function launch(mode, compat) {
   const glCanvas = newGlCanvas();
   const transfer = [romData];
   if (glCanvas) transfer.push(glCanvas);
-  worker.postMessage({ type: "start", paths, compat: !!compat, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
 }
 
 function newGlCanvas() {
@@ -218,6 +229,7 @@ function onWorker(m) {
     break;
   case "core":
     session.core = m.name;
+    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}`;
     // a fast core that shows nothing for 10 s is stuck: play on the
     // single-threaded core instead
     if (m.name !== "single-threaded") {
@@ -225,11 +237,12 @@ function onWorker(m) {
       setTimeout(() => {
         if (session !== s || s.gotFrame) return;
         endSession();
-        toast("The fast emulator core did not start on this PC; using the compatible core.", 6000);
+        toast("The fast emulator core did not start on this PC; using single-threaded Mupen64Plus.", 6000);
         setTimeout(() => launch(s.mode, true), 2000);
       }, 10000);
     }
     break;
+  case "note": toast(m.text, 6000); break;
   case "frame": frame = m; session.gotFrame = true; break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself

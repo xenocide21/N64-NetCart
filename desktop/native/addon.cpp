@@ -151,7 +151,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   case 5: r = AUDIO; break;
   case 6: r = host.audioFrames; break;
   case 7: host.audioFrames = 0; break;
-  case 8: saveOut(); r = SRAM; break;
+  case 8: saveIn(); saveOut(); r = SRAM; break;      // what the app has just put there goes in first
   case 9: r = SRAM_SIZE; break;
   case 10: if(!a[0]) host.joy = a[1]; break;
   case 11: if(!a[0]) host.stick[a[1] & 1][a[2] & 1] = a[3]; break;

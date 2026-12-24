@@ -38,6 +38,17 @@ jobs:
       - name: Version and release notes
         working-directory: desktop
         run: node scripts/release-notes.js "${GITHUB_REF_NAME#desktop-v}" > "$RUNNER_TEMP/notes.md"
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: bash desktop/native/build.sh "$(cygpath -u "$RUNNER_TEMP")/engine"
+      - name: The native engine loads
+        run: node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
       - name: Install
         working-directory: desktop
         run: npm ci

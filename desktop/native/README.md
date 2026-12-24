@@ -13,6 +13,7 @@ half the CPU time of the WebAssembly cores.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
   `scripts/vendor.js` packs it when it is there. GitHub does this for Windows.
 
-The app uses it for homebrew (libdragon). Without the file, or without Vulkan,
+The launcher's Emulator core setting picks it; Automatic uses it for homebrew
+(libdragon). Without the file, or without Vulkan,
 it plays on the WebAssembly cores as before; `NETCART_CORE=threaded` forces
 that.

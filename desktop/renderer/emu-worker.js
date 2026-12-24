@@ -77,11 +77,31 @@ function fail(err) {
   stop();
 }
 
+// ares, the native engine, where there is one (it needs Vulkan). Null: play on
+// the WebAssembly cores (Mupen64Plus). NETCART_CORE=threaded or compat skips it.
+async function bootAres(paths, rom) {
+  if (!paths.native || process.env.NETCART_CORE || !fs.existsSync(paths.native)) return null;
+  try {
+    const core = await boot(paths, false, rom, {}, null, true);
+    if (core) { log("emulator: native engine"); post({ type: "core", name: "native" }); }
+    return core;
+  } catch (e) { log(`emulator: native engine did not start (${e && e.message})`); return null; }
+}
+
+// m.core, the player's choice: "ares", "mupen", or "auto" (ares for homebrew,
+// Mupen64Plus for commercial games).
 async function start(m) {
   const { paths } = m;
+  let note = null;
   const rom = new Uint8Array(m.rom);
   log(`renderer: canvas ${!!m.glCanvas}, libdragon ROM ${isLibdragon(rom)}, WebGL 2 ${webgl2()}`);
-  if (m.glCanvas && !isLibdragon(rom) && process.env.NETCART_RENDERER !== "software" && webgl2()) {
+  const ares = m.core === "ares" || (m.core !== "mupen" && isLibdragon(rom));
+  if (ares && !m.compat) M = await bootAres(paths, rom);
+  if (!M && m.core === "ares" && !m.compat) {
+    note = paths.native && fs.existsSync(paths.native) ? "ares could not start on this PC (it needs Vulkan)." : "This version comes without ares.";
+    note += " Playing on Mupen64Plus.";
+  }
+  if (!M && m.glCanvas && !isLibdragon(rom) && process.env.NETCART_RENDERER !== "software" && webgl2()) {
     try {
       M = await boot(paths, true, rom, HARDWARE_VARS, m.glCanvas);
       hw = !!M && !!M._or_hw();
@@ -89,14 +109,6 @@ async function start(m) {
     } catch (e) { M = null; log(`hardware renderer failed: ${e && e.message}`); }
     if (hw) log("renderer: GLideN64 (WebGL)");
     else log("renderer: hardware renderer did not start, drawing in software");
-  }
-  // Homebrew: the native engine where there is one (Vulkan needed), else the
-  // WebAssembly cores. NETCART_CORE=threaded or compat skips it.
-  if (!M && !m.compat && isLibdragon(rom) && paths.native && !process.env.NETCART_CORE && fs.existsSync(paths.native)) {
-    try {
-      M = await boot(paths, false, rom, {}, null, true);
-      if (M) { log("emulator: native engine"); post({ type: "core", name: "native" }); }
-    } catch (e) { M = null; log(`emulator: native engine did not start (${e && e.message})`); }
   }
   if (!M) M = await boot(paths, m.compat, rom, SOFTWARE_VARS, null);
   if (!M) throw new Error("The emulator could not load this ROM.");
@@ -112,6 +124,7 @@ async function start(m) {
   post({ type: "started", fps, aspect: M._or_aspect() || 4 / 3, sampleRate: M._or_sample_rate() || 44100,
          port: hub ? hub.port : null });
   post({ type: "renderer", hw });
+  if (note) post({ type: "note", text: note });
   running = true; next = fpsT0 = performance.now();
   loop();
 }
@@ -198,19 +211,26 @@ function loadSram() {
   const size = M._or_sram_size();
   if (!size || !fs.existsSync(savePath)) return;
   const b = fs.readFileSync(savePath);
-  M.HEAPU8.set(b.subarray(0, size), M._or_sram());
-  sramSaved = Uint8Array.from(M.HEAPU8.subarray(M._or_sram(), M._or_sram() + size));
+  const at = M._or_sram();                // asked for once: the native engine refreshes the memory there on every call
+  M.HEAPU8.set(b.subarray(0, size), at);
+  sramSaved = Uint8Array.from(M.HEAPU8.subarray(at, at + size));
 }
 
 function saveSram(force) {
   if (!M || !savePath) return;
   const size = M._or_sram_size();
   if (!size) return;
-  const cur = M.HEAPU8.subarray(M._or_sram(), M._or_sram() + size);
-  if (!force && sramSaved && cur.every((x, i) => x === sramSaved[i])) return;
+  const at = M._or_sram(), cur = M.HEAPU8.subarray(at, at + size);
+  if (!force && sramSaved && !Buffer.compare(cur, sramSaved)) return;
   if (!sramSaved && cur.every((x) => x === 0)) return;   // nothing written yet
   sramSaved = Uint8Array.from(cur);
-  try { fs.writeFileSync(savePath, sramSaved); } catch (e) { log(`could not write save: ${e.message}`); }
+  try { fs.writeFileSync(savePath + ".tmp", sramSaved); fs.renameSync(savePath + ".tmp", savePath); } catch (e) { log(`could not write save: ${e.message}`); }
+}
+
+// The save goes to disk within a second of the game writing it, so closing the
+// window at any time loses nothing.
+function keepSave(now) {
+  if (now - lastSramCheck > 1000) { lastSramCheck = now; saveSram(false); }
 }
 
 function runFrame(now) {
@@ -256,12 +276,12 @@ function status(now) {
 function loop() {
   if (!running) return;
   const now = performance.now(), period = 1000 / fps;
-  if (paused) { status(now); setTimeout(loop, 50); return; }
+  if (paused) { keepSave(now); status(now); setTimeout(loop, 50); return; }
   let ran = 0;
   while (now >= next && ran < 4) { runFrame(now); next += period; ran++; }
   if (now - next > 250) next = now;          // too far behind: drop time, don't spiral
   if (ran) sendFrame();
-  if (now - lastSramCheck > 5000) { lastSramCheck = now; saveSram(false); }
+  keepSave(now);
   status(now);
   setTimeout(loop, Math.max(0, next - performance.now()));
 }
