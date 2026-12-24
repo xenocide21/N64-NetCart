@@ -13,6 +13,19 @@ app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
 // a separate settings/saves folder, e.g. to run two copies on one PC for testing
 if (process.env.NETCART_USER_DATA) app.setPath("userData", path.resolve(process.env.NETCART_USER_DATA));
 
+// A test version (0.3.0-test.1) keeps settings and saves of its own: a copy of
+// the normal ones, made the first time it starts. The normal ones stay as they are.
+if (/-test/.test(app.getVersion())) {
+  const normal = app.getPath("userData"), own = normal + " (test)";
+  if (!fs.existsSync(own)) {
+    fs.mkdirSync(own, { recursive: true });
+    for (const f of ["settings.json", "saves"]) {
+      try { fs.cpSync(path.join(normal, f), path.join(own, f), { recursive: true }); } catch (e) {}
+    }
+  }
+  app.setPath("userData", own);
+}
+
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
   rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
