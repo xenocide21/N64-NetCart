@@ -110,6 +110,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1024, height: 800, minWidth: 800, minHeight: 600,
     backgroundColor: "#0b1220", title: "NetCart Desktop",
+    icon: path.join(__dirname, "renderer", process.platform === "win32" ? "icon.ico" : "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,

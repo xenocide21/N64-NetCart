@@ -38,6 +38,7 @@
       "vendor/native/**"
     ],
     "win": {
+      "icon": "renderer/icon.ico",
       "artifactName": "NetCart-Desktop-${version}-win.${ext}",
       "target": [
         {
@@ -54,6 +55,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "linux": {
+      "icon": "renderer/icon.png",
       "artifactName": "NetCart-Desktop-${version}-linux-${arch}.${ext}",
       "executableName": "netcart-desktop",
       "category": "Game",

@@ -16,6 +16,8 @@ The window shows its version at the bottom of the launcher.
   Both use the same saves. The pause menu shows which one is running. On a PC
   without Vulkan the app plays on Mupen64Plus. ares comes with the Windows
   version; the Linux one has Mupen64Plus only for now.
+- **Orion's logo** is the app's icon, in the window bar, the taskbar and the
+  launcher.
 - **Saves reach the disk within a second** of the game writing them (it was
   five), also while paused, so closing the window right after saving is safe.
 

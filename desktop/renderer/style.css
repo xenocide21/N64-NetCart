@@ -28,8 +28,7 @@ input { font: inherit; }
 .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .brand h1 { margin: 0; font-size: 24px; letter-spacing: .3px; }
 .brand .sub { margin: 0; color: var(--muted); }
-.logo { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #2a5bd7, #19a3c4); display: grid; place-items: center; }
-.logo span { width: 22px; height: 14px; border: 3px solid #fff; border-radius: 4px; border-top-width: 6px; }
+.logo { width: 44px; height: 44px; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .card p { margin: 0; }
