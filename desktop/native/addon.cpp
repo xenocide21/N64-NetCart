@@ -5,6 +5,7 @@
 #include <mia/mia.hpp>
 #include <mutex>
 #include <vector>
+#include <nall/main.hpp>
 #include "node.hpp"
 #include "netcart_dev.hpp"
 
@@ -168,6 +169,11 @@ static napi_value call(napi_env env, napi_callback_info info) {
   }
   napi_value out; napi_create_double(env, r, &out); return out;
 }
+
+#if defined(_WIN32)
+// nall's library holds a program entry point that asks for this; never called
+auto nall::main(nall::Arguments) -> void {}
+#endif
 
 #undef dllexport  // nall has a macro of that name
 NAPI_MODULE_INIT() {
