@@ -4,6 +4,13 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.2.3 (2026-12-24)
+
+- **Fixes "RangeError: Invalid typed array length" when a game starts.** If the
+  threaded core needed more memory at the wrong moment, the app went on reading
+  the old, smaller size and stopped. Whether it happened depended on the ROM
+  and the PC.
+
 ## 0.2.2 (2026-12-23)
 
 - **Sound no longer breaks up when a game runs below full speed.** The player

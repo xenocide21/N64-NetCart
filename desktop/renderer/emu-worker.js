@@ -177,7 +177,16 @@ async function startNet(m, paths) {
   esp.attach();
 }
 
+// When one of the threaded core's own threads makes its memory grow, HEAPU8 on
+// this thread still covers only the old size, and anything the core has put
+// beyond it (the sound, a picture) cannot be read. Any call into the core's
+// JavaScript that reads memory brings the views up to date.
+function freshHeap() {
+  if (M.wasmMemory && M.HEAPU8.buffer !== M.wasmMemory.buffer) M.UTF8ToString(8, 1);
+}
+
 function loadSram() {
+  freshHeap();
   const size = M._or_sram_size();
   if (!size || !fs.existsSync(savePath)) return;
   const b = fs.readFileSync(savePath);
@@ -201,6 +210,7 @@ function runFrame(now) {
   M._or_set_analog(0, 0, 0, pad.ax | 0);
   M._or_set_analog(0, 0, 1, pad.ay | 0);
   M._or_run();
+  freshHeap();
   const n = M._or_audio_frames();
   if (n > 0) {
     const a = new Int16Array(n * 2);
