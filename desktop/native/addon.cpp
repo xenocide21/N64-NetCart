@@ -117,7 +117,7 @@ static auto load(const char* path) -> int {
   N::option("Recompiler", "true");
   N::option("Expansion Pak", "true");
   if(!N::load(host.root, "[Nintendo] Nintendo 64 (NTSC)")) return 0;
-  // ares starts Vulkan in the first frame; do it now, so the app can fall back
+  // ares starts Vulkan in the first frame; try it now, so the app can fall back
   N::vulkan.load(host.root); N::system._vulkanNeedsLoad = false;
   if(!N::vulkan.enable) { unload(); return -1; }
   if(auto port = host.root->find<ares::Node::Port>("Cartridge Slot")) { port->allocate(); port->connect(); }
@@ -169,6 +169,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   napi_value out; napi_create_double(env, r, &out); return out;
 }
 
+#undef dllexport  // nall has a macro of that name
 NAPI_MODULE_INIT() {
   if(!nodeReady()) return nullptr;
   napi_value ab, f; napi_ref keep;

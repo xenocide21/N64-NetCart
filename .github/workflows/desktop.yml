@@ -41,8 +41,8 @@ jobs:
         shell: bash
         run: bash desktop/native/build.sh "$(cygpath -u "$RUNNER_TEMP")/engine"
       - name: The native engine loads
-        working-directory: desktop/native
-        run: node -e "require('./native.js')(require('path').resolve('dist/netcart-ares.node')); console.log('ok')"
+        shell: bash
+        run: node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
       - name: Install
         working-directory: desktop
         run: npm ci
