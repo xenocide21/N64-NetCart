@@ -90,6 +90,14 @@ async function start(m) {
     if (hw) log("renderer: GLideN64 (WebGL)");
     else log("renderer: hardware renderer did not start, drawing in software");
   }
+  // Homebrew: the native engine where there is one (Vulkan needed), else the
+  // WebAssembly cores. NETCART_CORE=threaded or compat skips it.
+  if (!M && !m.compat && isLibdragon(rom) && paths.native && !process.env.NETCART_CORE && fs.existsSync(paths.native)) {
+    try {
+      M = await boot(paths, false, rom, {}, null, true);
+      if (M) { log("emulator: native engine"); post({ type: "core", name: "native" }); }
+    } catch (e) { M = null; log(`emulator: native engine did not start (${e && e.message})`); }
+  }
   if (!M) M = await boot(paths, m.compat, rom, SOFTWARE_VARS, null);
   if (!M) throw new Error("The emulator could not load this ROM.");
   fps = M._or_fps() || 60;
@@ -109,8 +117,8 @@ async function start(m) {
 }
 
 // Loads a core and the ROM on it; null when the core refuses the ROM.
-async function boot(paths, compat, rom, vars, glCanvas) {
-  const core = await loadCore(paths, compat);
+async function boot(paths, compat, rom, vars, glCanvas, native) {
+  const core = native ? require(path.join(path.dirname(paths.native), "native.js"))(paths.native) : await loadCore(paths, compat);
   if (glCanvas) core.specialHTMLTargets["#screen"] = glCanvas;   // the canvas Orion's frontend draws on
   for (const d of ["/system", "/saves", "/rom"]) try { core.FS.mkdir(d); } catch (e) {}
   core._or_init();
@@ -263,6 +271,7 @@ function stop() {
   stopping = true; running = false;
   try { if (esp) esp.detach(); } catch (e) {}
   try { saveSram(false); } catch (e) {}
+  try { if (M && M._or_unload) M._or_unload(); } catch (e) {}
   try { if (medium) medium.close(); } catch (e) {}
   try { if (hub) hub.stop(); } catch (e) {}
   setTimeout(() => { post({ type: "stopped" }); self.close(); }, 100);

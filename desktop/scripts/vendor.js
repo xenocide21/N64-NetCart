@@ -15,6 +15,10 @@ const files = [
   ["reference-emulator/dist-mt/n64.worker.js", "core-mt/n64.worker.js"],
   ["emu/netcart-esp32.js", "emu/netcart-esp32.js"],
 ];
+// the native engine, when native/build.sh has built it
+if (fs.existsSync(path.join(root, "desktop/native/dist/netcart-ares.node")))
+  files.push(["desktop/native/dist/netcart-ares.node", "native/netcart-ares.node"], ["desktop/native/dist/LICENSE", "native/LICENSE-ares.txt"],
+             ["desktop/native/native.js", "native/native.js"]);
 for (const [from, to] of files) {
   const src = path.join(root, from), dst = path.join(out, to);
   if (!fs.existsSync(src)) { console.error(`missing ${from}`); process.exit(1); }

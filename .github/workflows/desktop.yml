@@ -30,6 +30,19 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash desktop/native/build.sh "$(cygpath -u "$RUNNER_TEMP")/engine"
+      - name: The native engine loads
+        working-directory: desktop/native
+        run: node -e "require('./native.js')(require('path').resolve('dist/netcart-ares.node')); console.log('ok')"
       - name: Install
         working-directory: desktop
         run: npm ci

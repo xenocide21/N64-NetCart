@@ -1,0 +1,18 @@
+# The native N64 engine
+
+ares' Nintendo 64 core (https://github.com/ares-emulator/ares, ISC license) as
+a Node addon. It translates the console's code instead of interpreting it and
+draws on the graphics card through Vulkan (paraLLEl-RDP), so it needs about
+half the CPU time of the WebAssembly cores.
+
+- `addon.cpp` offers the same calls as the WebAssembly cores (`or_*`, `nc_*`),
+  and `native.js` turns them into the same kind of Module object.
+- `netcart_dev.hpp` is the NetCart on ares' cartridge bus. Its registers are
+  those of `reference-emulator/src/netcart_dev.c`: change both together.
+- Saves keep the layout of the `.srm` files the app already writes.
+- `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
+  `scripts/vendor.js` packs it when it is there. GitHub does this for Windows.
+
+The app uses it for homebrew (libdragon). Without the file, or without Vulkan,
+it plays on the WebAssembly cores as before; `NETCART_CORE=threaded` forces
+that.

@@ -218,9 +218,9 @@ function onWorker(m) {
     break;
   case "core":
     session.core = m.name;
-    // a threaded core that shows nothing for 10 s is stuck: play on the
+    // a fast core that shows nothing for 10 s is stuck: play on the
     // single-threaded core instead
-    if (m.name === "threaded") {
+    if (m.name !== "single-threaded") {
       const s = session;
       setTimeout(() => {
         if (session !== s || s.gotFrame) return;
@@ -233,7 +233,7 @@ function onWorker(m) {
   case "frame": frame = m; session.gotFrame = true; break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself
-    session.hw = m.hw; session.gotFrame = true;
+    session.hw = m.hw; if (m.hw) session.gotFrame = true;
     canvas.hidden = m.hw; $("#gl-screen").hidden = !m.hw;
     break;
   case "audio": if (audio) audio.node.port.postMessage({ samples: m.samples }, [m.samples.buffer]); break;
