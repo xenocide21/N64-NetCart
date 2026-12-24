@@ -4,6 +4,14 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## Unreleased
+
+- **Sound no longer breaks up when a game runs below full speed.** The player
+  used to fill the gaps with silence, which crackled even at 97% speed. It now
+  plays a little slower instead, so the pitch dips with the game's speed. At
+  full speed nothing changes, apart from up to 0.1 s of extra sound kept in
+  hand. `node test/audio-slow.js` checks it at several speeds.
+
 ## 0.2.1 (2026-12-23)
 
 - **Linux build**: an AppImage and a tar.gz for x86-64 Linux, published with
