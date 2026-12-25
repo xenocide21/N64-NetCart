@@ -1,7 +1,7 @@
 {
   "name": "netcart-desktop",
   "productName": "NetCart Desktop",
-  "version": "0.3.1-test",
+  "version": "0.3.1",
   "description": "Desktop N64 emulator with NetCart online play, built on the NetCart reference core",
   "main": "main.js",
   "license": "MIT",

@@ -4,7 +4,7 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.3.1 (unreleased)
+## 0.3.1 (2026-12-24)
 
 - **The ares core on Linux.** The AppImage and the tar.gz now bring it too,
   with the same launcher choice, saves and online play as on Windows. It needs
