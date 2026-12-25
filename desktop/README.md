@@ -1,12 +1,38 @@
 # NetCart Desktop
 
-A desktop N64 emulator with NetCart online play. It runs the same reference
-core as the browser emulator (`reference-emulator/dist`) and the same NetCart
-network model (`emu/netcart-esp32.js`), inside an Electron window, and carries
-NetCart traffic between players over UDP.
+A desktop N64 emulator with NetCart online play, for Windows and Linux. It has
+two emulator cores: ares as native code, and the reference emulator's
+Mupen64Plus (`reference-emulator/`). Both run with the same NetCart network
+model (`emu/netcart-esp32.js`), and the app carries NetCart traffic between
+players over UDP. It copies the shared files in at build time
+(`scripts/vendor.js`).
 
-The browser emulator and its tests are unchanged; this app copies their files
-in at build time (`scripts/vendor.js`).
+## Installing
+
+Download the newest version from the
+[releases](https://github.com/xenocide21/N64-NetCart/releases):
+
+| File | For |
+| --- | --- |
+| `NetCart-Desktop-<version>-Setup.exe` | Windows, installer |
+| `NetCart-Desktop-<version>-win.zip` | Windows, unzip and run `NetCart Desktop.exe` |
+| `NetCart-Desktop-<version>-linux-x86_64.AppImage` | Linux, `chmod +x` it and run it |
+| `NetCart-Desktop-<version>-linux-x64.tar.gz` | Linux, unpack and run `netcart-desktop` |
+
+All are for 64-bit PCs (x86-64). For full speed in homebrew, have a graphics
+card with a current driver (Vulkan); on Linux the ares core also needs glibc
+2.35 or newer (Ubuntu 22.04, Debian 12 or later). Without either, games play
+on the slower core.
+
+- **Windows** warns about the app because it is not code-signed: More info,
+  then Run anyway.
+- **Ubuntu 24.04 and later** block Chromium's sandbox for programs from
+  outside the package manager. If the app closes at once, start it with
+  `--no-sandbox`.
+
+Two games play online today:
+[Naval Combat Operations](https://github.com/xenocide21/Naval-Combat-Operations)
+and [Street Racer 64](https://github.com/xenocide21/Street-Racing-64).
 
 ## Playing
 
@@ -23,10 +49,12 @@ in at build time (`scripts/vendor.js`).
    - **Play offline**: the game with no NetCart plugged in.
    - **Host online game**: opens a UDP port (default **6464**) that the
      other players connect to. Then host a lobby from the game's own NetCart
-     menu (in Naval Combat Operations: NETCART > HOST A GAME).
+     menu (in Naval Combat Operations and Street Racer 64: NETCART > HOST A
+     GAME).
    - **Join online game**: type the host's address (`203.0.113.7:6464`, or
      just the IP when the port is 6464). Then use the game's NetCart menu to
-     join (NETCART > JOIN A GAME).
+     join (Naval Combat Operations: NETCART > JOIN A GAME; Street Racer 64:
+     NETCART > FIND A GAME). Everyone needs the same version of the game.
 3. **Esc** (or Back on a gamepad) opens the pause menu. Offline games pause;
    online games keep running so the other players don't time out.
 
@@ -63,14 +91,17 @@ node server.js 6464
 | Fullscreen | F11 | |
 
 Keys can be remapped with a `"keys"` object in `settings.json` (in the app's
-data folder, `%APPDATA%\NetCart Desktop` on Windows), mapping a
+data folder: `%APPDATA%\NetCart Desktop` on Windows,
+`~/.config/NetCart Desktop` on Linux), mapping a
 [KeyboardEvent.code](https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values)
 to an N64 button name, e.g. `{ "keys": { "KeyZ": "A", "KeyX": "B" } }`.
 Button names: `A B Z L R START D_UP D_DOWN D_LEFT D_RIGHT C_UP C_DOWN C_LEFT
 C_RIGHT STICK_UP STICK_DOWN STICK_LEFT STICK_RIGHT STICK_HALF`.
 
 Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
-`settings.json`.
+`settings.json`, within a second of the game writing them. A save is named
+after the ROM file (`street_racing_64.z64` has `street_racing_64.srm`), so keep
+a game's file name when you update it.
 
 ## Emulator cores
 
@@ -80,18 +111,21 @@ The launcher's **Emulator core** choice:
   commercial games.
 - **ares**: the N64 core of [ares](https://ares-emu.net) as native code
   (`native/`). It translates the N64's code and draws on the graphics card
-  with Vulkan, so it is the fastest. Commercial games start on it too, but
+  with Vulkan, so it is the fastest: Street Racer 64's opening film, which
+  fell to about 40 fps on Mupen64Plus, holds 60 on a Ryzen 9 6900HX laptop.
+  Commercial games start on it too, but
   have not been tested. It comes with the Windows and the Linux version.
   Without Vulkan, or with a Vulkan driver that draws on the processor, the app
   plays on Mupen64Plus instead, and says so if you had picked ares.
 - **Mupen64Plus**: WebAssembly, runs on any PC.
 
-Both use the same save files and the same NetCart online play. The pause menu
-shows which core is running.
+Both use the same save files and the same NetCart online play, and players on
+different cores can play together. The pause menu shows which core is running.
 
 Mupen64Plus has two renderers, picked for each ROM:
 
-- **libdragon homebrew** (Naval Combat Operations, DamN64 and others) draws in
+- **libdragon homebrew** (Naval Combat Operations, Street Racer 64, DamN64 and
+  others) draws in
   software (Angrylion RDP, CXD4 RSP) on the threaded core.
 - **Commercial games** draw with GLideN64 on the GPU (WebGL 2) and the HLE
   RSP, as on Orion's web player. The window hands the emulator's worker a
@@ -121,51 +155,56 @@ npx electron-builder --linux AppImage tar.gz --x64   # Linux AppImage + tar.gz i
 The ares core is packed in when `native/build.sh` has built it before
 (`native/README.md`); without it the app has Mupen64Plus only.
 
-On Linux, `chmod +x` the AppImage and run it. Ubuntu 24.04 and later block
-Chromium's sandbox for programs outside the package manager; if the app
-closes at once, start it with `--no-sandbox`.
-
 A ROM given on the command line (`netcart-desktop game.z64`, or
 `"NetCart Desktop.exe" game.z64`) opens as the chosen game, and its folder
-becomes the ROM folder if none is set. A game can ship next to the app with
-a one-line launcher.
+becomes the ROM folder if none is set. So a game can ship with the app and a
+one-line launcher, as Street Racer 64 does in its downloads
+([play.bat and play.sh](https://github.com/xenocide21/Street-Racing-64/tree/main/itch)).
 
-The **NetCart Desktop** GitHub Actions workflow builds the Windows installer
-and zip on every push that touches the app; download them from the run's
-artifacts.
+The **NetCart Desktop** GitHub Actions workflow builds both cores into the
+Windows and the Linux version on every push that touches the app; download
+them from the run's artifacts.
+
+A version with `-test` in its number (`0.4.0-test.1`) keeps its settings and
+saves apart, in a folder `NetCart Desktop (test)`, so trying it cannot harm
+the ones you play with.
 
 ## Versions and releases
 
 The version lives in `package.json`; the launcher shows it at the bottom,
-and the release files carry it (`NetCart-Desktop-0.2.0-Setup.exe`,
-`NetCart-Desktop-0.2.0-win.zip`). `CHANGELOG.md` says what each version
+and the release files carry it (`NetCart-Desktop-0.3.1-Setup.exe`,
+`NetCart-Desktop-0.3.1-linux-x86_64.AppImage`). `CHANGELOG.md` says what each version
 changed. To publish a release:
 
-1. Set the new version in `package.json` (`npm version 0.3.0
+1. Set the new version in `package.json` (`npm version 0.4.0
    --no-git-tag-version` also updates `package-lock.json`), and add a
-   `## 0.3.0 (date)` section to `CHANGELOG.md`.
-2. Commit that to `main`, then push the tag `desktop-v0.3.0`:
+   `## 0.4.0 (date)` section to `CHANGELOG.md`.
+2. Commit that to `main`, then push the tag `desktop-v0.4.0`:
 
    ```bash
-   git tag desktop-v0.3.0 && git push origin desktop-v0.3.0
+   git tag desktop-v0.4.0 && git push origin desktop-v0.4.0
    ```
 
-   Or, on GitHub, draft a new release with the new tag `desktop-v0.3.0`.
+   Or, on GitHub, draft a new release with the new tag `desktop-v0.4.0`.
 
 The **NetCart Desktop release** workflow then builds the installer and the
 zip on GitHub's Windows machine and publishes them as the release, with the
-changelog section as its notes. It stops, publishing nothing, if the tag's
+changelog section as its notes. A Linux machine adds the AppImage and the
+tar.gz a few minutes later. It stops, publishing nothing, if the tag's
 version is not the one in `package.json` or the changelog has no section for
-it. `npm run release-notes 0.3.0` runs the same check.
+it. `npm run release-notes 0.4.0` runs the same check.
 
 ## How it works
 
 - `main.js`: the Electron main process: window, settings, file dialogs.
 - `renderer/app.js`: launcher, game screen, pause menu; draws frames and
   sends controller state.
-- `renderer/emu-worker.js`: one worker per play session that runs the core,
-  the NetCart model, the UDP link and (when hosting) the hub, paced at the
-  console's frame rate.
+- `native/`: the ares core as a Node addon ([native/README.md](native/README.md)).
+- `renderer/audio-worklet.js`: plays the sound. When a game runs below full
+  speed it plays a little slower instead of leaving gaps.
+- `renderer/emu-worker.js`: one worker per play session that picks and runs
+  the core, the NetCart model, the UDP link and (when hosting) the hub, paced
+  at the console's frame rate.
 - `net/hub.js`: the hub, a UDP relay. It keeps each player's address and
   lobby beacon, sends everyone the beacon list, and forwards NetCart datagrams
   between players. It only forwards from the address a player registered from.
@@ -181,10 +220,14 @@ npm run test:app   # 2 copies of the app (host + guest) driven by keyboard into 
 xvfb-run -a node test/app-library.js <ROM folder>   # the ROM library lists, searches and starts games
 xvfb-run -a node test/app-1p.js <ROM>               # one game offline: renderer and fps
 xvfb-run -a node test/app-save.js <ROM> <save.srm>  # a save survives loading, playing and closing the window
+xvfb-run -a node test/app-speed.js <ROM> [seconds]  # the frame rate over a while
+node test/native-load.js native/dist/netcart-ares.node <ROM>   # the ares core loads, keeps a save, draws and unloads
+node test/audio-slow.js                             # the sound stays whole below full speed
 ```
 
 ## Known limits
 
+- The app runs on x86-64 Windows and Linux; there is no macOS version.
 - Mupen64Plus is WebAssembly. For homebrew it draws in software (Angrylion), and the app
   runs the threaded core (`vendor/core-mt`): the RDP draws on several threads.
   If that core cannot start, it falls back to the single-threaded one, and

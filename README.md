@@ -11,11 +11,32 @@ The design is the **NetCart hardware specification rev 0**, approved on
 register window at PI address `0x1FE00000` and a host-run Wi-Fi lobby. The
 parts that games and emulators build against are in [SPEC.md](SPEC.md).
 
-**Status:** no hardware has been built yet. Everything here runs today in the
-reference emulator, and [Naval Combat Operations](https://github.com/xenocide21/Naval-Combat-Operations)
-(alpha 0.10) is the first game to use it.
+**Status:** no hardware has been built yet. Everything here runs today in
+emulation, two games use it, and [NetCart Desktop](desktop/README.md) plays
+them online on Windows and Linux.
 
 ![Four consoles in one NetCart lobby](docs/lobby-4-consoles.png)
+
+## Play it now
+
+Download **NetCart Desktop** from the
+[releases](https://github.com/xenocide21/N64-NetCart/releases) (0.3.1 is the
+newest), open a game's ROM and choose **Host online game** or **Join online
+game**. It is an installer or a zip for Windows, and an AppImage or a tar.gz
+for Linux. [desktop/README.md](desktop/README.md) has the controls and how to
+play over the internet.
+
+## Games that use NetCart
+
+| Game | What NetCart does in it | `GAME_ID` |
+|---|---|---|
+| [Naval Combat Operations](https://github.com/xenocide21/Naval-Combat-Operations), a WWII naval battle game and the first to use NetCart | Battles for 2 to 4 consoles, each with its own ship and screen | `0x4E434F31` "NCO1" |
+| [Street Racer 64](https://github.com/xenocide21/Street-Racing-64), an open-world street racer and the second | Quick races for up to 4 players, with bots in the empty places, and the campaign together in the host's city, each player from their own save. A race goes on when a player leaves or the link breaks | `0x53523634` "SR64" |
+
+![Four consoles in one Street Racer 64 race](docs/street-racer-4-consoles.png)
+
+Made another one? Pick a `GAME_ID` that is not in this table: a console only
+sees lobbies of its own game.
 
 ## What's in this repository
 
@@ -25,7 +46,8 @@ reference emulator, and [Naval Combat Operations](https://github.com/xenocide21/
 | `driver/` | The game-side libdragon driver (`netcart.c`, `netcart.h`), and `netcart_tag.py`, which tags a ROM as a NetCart game |
 | `reference-emulator/` | The NetCart bus side (the FPGA's registers, packet slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/`, a patch, and a ready-built web core in `dist/` |
 | `emu/` | The network side (the ESP32-S3 firmware) in JavaScript (`netcart-esp32.js`), and `air.js`, a simulated Wi-Fi room for tests |
-| `desktop/` | **NetCart Desktop**, an Electron app around the web core for playing online over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
+| `desktop/` | **NetCart Desktop**, the emulator app for Windows and Linux with online play over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
+| `desktop/native/` | The app's native engine: ares' N64 core with the NetCart on its cartridge bus ([desktop/native/README.md](desktop/native/README.md)) |
 | `tools/` | Tests, and `naval_net.z64`, the Naval Combat Operations test ROM they use |
 | `docs/` | Screenshots from the tests |
 | `legacy/spec3/` | The earlier design for the Orion web emulator, which read the game's RAM. It cannot exist as hardware and is kept only for reference |
@@ -52,6 +74,26 @@ Copy `driver/netcart.c` and `netcart.h` into a libdragon game.
 5. **Errors:** `net_error()` reports a lost link; show
    `net_error_text(code)` and call `net_clear_error()`.
 
+Raise the version you give `net_set_game()` with every change that makes two
+builds of your game disagree, such as a new packet layout or different
+physics. Consoles with different versions cannot join each other.
+
+**If your game runs libdragon's kernel** (`kernel_init()`), let the bus go
+idle after every register write. Otherwise libdragon's `dma_wait()` can sleep
+until an interrupt that never comes: the game hangs in ares, and by the same
+logic it would on a console, but not in the reference emulator. Street Racer
+64 does it in `wr()` of its copy of the driver
+([src/netcart.c](https://github.com/xenocide21/Street-Racing-64/blob/main/src/netcart.c)):
+
+```c
+io_write(NC_BASE + r, v);
+while (*(volatile uint32_t *)0xA4600010 & 3) { }   /* PI_STATUS: DMA or IO busy */
+```
+
+**Try your game on both cores.** NetCart Desktop's *Emulator core* setting
+switches between Mupen64Plus (the reference core) and ares, and they do not
+forgive the same mistakes.
+
 Add `driver/netcart_tag.py` to the build so emulator front ends can see the
 ROM supports NetCart (it appends `ORION-NETCART:4:<TITLE>`).
 
@@ -72,9 +114,13 @@ device:
 
 To use the ready-built core, load `reference-emulator/dist/n64.js` like any
 Orion-style N64 core, create a `NetCartESP32` for it with a medium, call
-`attach()` and call `tick(time_ms)` after every frame. `air.js` is the medium
-for consoles in one process. A UDP or WebRTC medium between machines is still
-to be written.
+`attach()` and call `tick(time_ms)` after every frame. Two mediums exist:
+`emu/air.js` for consoles in one process, and `desktop/net/udp-medium.js`
+between machines, over UDP through a hub (`desktop/net/hub.js`). A browser
+cannot open UDP ports; a WebRTC medium for it is still to be written.
+
+The same bus side also exists for ares, as a device on its cartridge bus
+(`desktop/native/netcart_dev.hpp`). Consoles on either core play together.
 
 To build it yourself, apply `reference-emulator/netcart-reference-core.patch`
 to Orion's mupen64plus-libretro-nx tree (8623e490a8 with Orion's patch of
@@ -93,7 +139,8 @@ scrolls, went from 15 to over 50 fps on both cores; its pictures, and NCO's,
 are unchanged frame for frame.
 
 `reference-emulator/dist-mt` is the same core built with threads, which
-NetCart Desktop uses when it can. On a Ryzen 9 6900HX, headless, it ran NCO
+NetCart Desktop uses for homebrew when its ares core cannot run or is not
+chosen. On a Ryzen 9 6900HX, headless, it ran NCO
 at 83-89 fps against 60 for the single-threaded core. It computes exactly
 what the single-threaded core does: the same RAM and picture, frame for
 frame. To build it, start from Orion's core tree (its patch already applied)
@@ -125,6 +172,9 @@ Run from `tools/`, with the reference core and the test ROM:
 | `node test-netcart-leave.js ../reference-emulator/dist/n64.js naval_net.z64 out/` | A guest leaves and joins again, then the host closes the lobby |
 | `node test-menus.js <core n64.js> <rom> out/ [netcart]` | One console through the main menu, NetCart menu, single player and split screen. Without `netcart`, NetCart is absent |
 
+NetCart Desktop has tests of its own, over real UDP and in the real app
+([desktop/README.md](desktop/README.md#tests)).
+
 Time in the tests is emulated time (60 frames = 1 second). The simulated
 Wi-Fi room adds 3 to 7 ms of delay and 1% packet loss. Set `NC_DEBUG=1` to log
 every command the game sends to NetCart.
@@ -134,7 +184,9 @@ every command the game sends to NetCart.
 ## License
 
 MIT (see [LICENSE](LICENSE)), except `reference-emulator/`, which patches the
-GPL-2.0 mupen64plus core and is GPL-2.0 like that core.
+GPL-2.0 mupen64plus core and is GPL-2.0 like that core. NetCart Desktop also
+comes with the N64 core of ares, under the ISC license; the notices for it are
+in the app's files, next to the core.
 
 Designed by Xenocide21, written with Claude (AI). The Orion emulator is by
 Joseph.
