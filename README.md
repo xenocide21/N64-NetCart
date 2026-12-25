@@ -38,6 +38,8 @@ play over the internet.
 Made another one? Pick a `GAME_ID` that is not in this table: a console only
 sees lobbies of its own game.
 
+NetCart Desktop will run non-NetCart games including Commercial Roms.
+
 ## What's in this repository
 
 | Folder | What it is |
