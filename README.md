@@ -26,6 +26,10 @@ game**. It is an installer or a zip for Windows, and an AppImage or a tar.gz
 for Linux. [desktop/README.md](desktop/README.md) has the controls and how to
 play over the internet.
 
+## Commercial games and non-NetCart games
+
+NetCart Desktop will run non-NetCart games including Commercial Roms, through the mupen64Plus core, and homebrew games through Ares (especially libdragon games)
+
 ## Games that use NetCart
 
 | Game | What NetCart does in it | `GAME_ID` |
@@ -37,8 +41,6 @@ play over the internet.
 
 Made another one? Pick a `GAME_ID` that is not in this table: a console only
 sees lobbies of its own game.
-
-NetCart Desktop will run non-NetCart games including Commercial Roms.
 
 ## What's in this repository
 
