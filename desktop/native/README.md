@@ -11,9 +11,16 @@ half the CPU time of the WebAssembly cores.
   those of `reference-emulator/src/netcart_dev.c`: change both together.
 - Saves keep the layout of the `.srm` files the app already writes.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
-  `scripts/vendor.js` packs it when it is there. GitHub does this for Windows.
+  `scripts/vendor.js` packs it when it is there. GitHub does this
+  for Windows and Linux.
 
 The launcher's Emulator core setting picks it; Automatic uses it for homebrew
-(libdragon). Without the file, or without Vulkan,
-it plays on the WebAssembly cores as before; `NETCART_CORE=threaded` forces
+(libdragon). Without the file, without Vulkan,
+or with a Vulkan driver that draws on the CPU (Mesa's llvmpipe, slower than the
+WebAssembly cores), it plays on the WebAssembly cores as before; `NETCART_CORE=threaded` forces
 that.
+
+On Linux the addon brings its own C++ library and needs only glibc 2.35 or
+newer (`glibc.c` says how), so one build runs on Ubuntu 22.04, Debian 12,
+SteamOS and later ones. `NETCART_SOFTWARE_VULKAN=1` accepts a software Vulkan
+driver, for tests on machines without a graphics card.

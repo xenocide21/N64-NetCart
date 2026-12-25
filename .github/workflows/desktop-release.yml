@@ -43,7 +43,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: bash desktop/native/build.sh "$(cygpath -u "$RUNNER_TEMP")/engine"
@@ -72,7 +72,7 @@ jobs:
     # after the Windows job, which creates the release
     needs: release
     if: startsWith(github.ref_name, 'desktop-v')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,6 +80,27 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang cmake ninja-build
+          bash desktop/native/build.sh "$RUNNER_TEMP/engine"
+      - name: It needs nothing newer than glibc 2.35 (Ubuntu 22.04, Debian 12, SteamOS)
+        run: |
+          MAX=$(objdump -T desktop/native/dist/netcart-ares.node | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "$MAX"
+          [ "$(printf '%s\nGLIBC_2.35\n' "$MAX" | sort -V | tail -1)" = GLIBC_2.35 ]
+      - name: The native engine loads and draws (on Mesa's software Vulkan)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+          NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
+          grep -q "round 2: picture .*drawn" load.txt
       - name: Install
         working-directory: desktop
         run: npm ci

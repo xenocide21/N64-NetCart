@@ -4,6 +4,16 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.3.1 (unreleased)
+
+- **The ares core on Linux.** The AppImage and the tar.gz now bring it too,
+  with the same launcher choice, saves and online play as on Windows. It needs
+  a graphics card with a Vulkan driver and a distribution from about 2022 on
+  (glibc 2.35: Ubuntu 22.04, Debian 12, a current SteamOS).
+- A Vulkan driver that draws on the processor (Mesa's llvmpipe, common on
+  Linux PCs without a graphics driver) counts as no Vulkan: Mupen64Plus is
+  faster there, so the app plays on that.
+
 ## 0.3.0 (2026-12-24)
 
 - **A second emulator core: ares.** It runs the N64's code natively and draws

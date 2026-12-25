@@ -81,8 +81,9 @@ The launcher's **Emulator core** choice:
 - **ares**: the N64 core of [ares](https://ares-emu.net) as native code
   (`native/`). It translates the N64's code and draws on the graphics card
   with Vulkan, so it is the fastest. Commercial games start on it too, but
-  have not been tested. Without Vulkan the app plays on Mupen64Plus instead
-  and says so.
+  have not been tested. It comes with the Windows and the Linux version.
+  Without Vulkan, or with a Vulkan driver that draws on the processor, the app
+  plays on Mupen64Plus instead, and says so if you had picked ares.
 - **Mupen64Plus**: WebAssembly, runs on any PC.
 
 Both use the same save files and the same NetCart online play. The pause menu
@@ -116,6 +117,9 @@ npm start                # run from source
 npm run dist:win         # Windows installer + portable zip in dist/ (the installer needs Windows or Wine)
 npx electron-builder --linux AppImage tar.gz --x64   # Linux AppImage + tar.gz in dist/
 ```
+
+The ares core is packed in when `native/build.sh` has built it before
+(`native/README.md`); without it the app has Mupen64Plus only.
 
 On Linux, `chmod +x` the AppImage and run it. Ubuntu 24.04 and later block
 Chromium's sandbox for programs outside the package manager; if the app

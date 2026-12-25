@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         shell: bash
@@ -55,4 +55,49 @@ jobs:
           path: |
             desktop/dist/*.exe
             desktop/dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    # not ubuntu-latest: the engine's compiler stays the one it was tested with
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang cmake ninja-build
+          bash desktop/native/build.sh "$RUNNER_TEMP/engine"
+      - name: It needs nothing newer than glibc 2.35 (Ubuntu 22.04, Debian 12, SteamOS)
+        run: |
+          MAX=$(objdump -T desktop/native/dist/netcart-ares.node | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "$MAX"
+          [ "$(printf '%s\nGLIBC_2.35\n' "$MAX" | sort -V | tail -1)" = GLIBC_2.35 ]
+      - name: The native engine loads and draws (on Mesa's software Vulkan)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+          NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
+          grep -q "round 2: picture .*drawn" load.txt
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build AppImage and tar.gz
+        working-directory: desktop
+        run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetCart-Desktop-Linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.tar.gz
           if-no-files-found: error
