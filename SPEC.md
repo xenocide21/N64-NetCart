@@ -237,7 +237,34 @@ acknowledgements; game data is sent once.
 - **Security:** rev 0 uses an open network and filters joins by GAME_ID and
   GAME_VER. Per-lobby encryption is an open item.
 
-## 5. Open items
+## 5. Compatibility
+
+Rule of the project since 25 Dec 2026: **a game released for NetCart keeps
+working on every later NetCart**, be it hardware, firmware or emulator.
+"NetCart" below means all three.
+
+- **Drivers live in the games.** A released game talks to the registers with
+  the driver it was built with, forever. So the registers are the contract,
+  not the driver.
+- **Within spec major version 0, only additions.** The offsets, meanings and
+  values in section 3 stay. New registers, commands, error codes, STATUS bits
+  and record fields take what is reserved now. A game must ignore bits, codes
+  and fields it does not know.
+- **Extras are announced.** Before using anything newer than minor version 0,
+  a game reads VERSION and goes on without it when the NetCart is older.
+- **The unlock key picks the interface.** Released drivers take no NetCart but
+  one with major version 0. A NetCart whose registers could not stay
+  compatible therefore gets a second key sequence that opens the new ones.
+  After "NETC", "ART3" it goes on answering as major version 0, as described
+  here, so old games see the NetCart they know.
+- **On the air, too.** The header's VERSION is the protocol. A NetCart with a
+  newer protocol still speaks version 1 with one that knows only that, and
+  uses version 1 for games that were unlocked with the old key.
+- **Checked, not hoped for.** `tools/games.json` lists the released games, and
+  `desktop/test/games.js` plays each online on both cores. A change that
+  breaks one is not released.
+
+## 6. Open items
 
 Before the address and protocol are frozen as rev 1: the flash-cart register
 maps, ROM aliasing, power from the console's rails, FPGA load time at power-on,

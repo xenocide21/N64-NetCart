@@ -5,7 +5,8 @@ on:
     paths:
       - "desktop/**"
       - "emu/netcart-esp32.js"
-      - "reference-emulator/dist/**"
+      - "reference-emulator/dist*/**"
+      - "tools/games.json"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -20,6 +21,9 @@ jobs:
       - name: 4 consoles over real UDP through the hub
         working-directory: desktop
         run: node scripts/vendor.js && node test/net-4p.js vendor/core/n64.js ../tools/naval_net.z64 test-shots
+      - name: Every released game still plays online (Mupen64Plus)
+        working-directory: desktop
+        run: node test/games.js ../reference-emulator/dist/n64.js
 
   windows:
     runs-on: windows-latest
@@ -88,6 +92,9 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
           NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
           grep -q "round 2: picture .*drawn" load.txt
+      - name: Every released game still plays online (ares)
+        working-directory: desktop
+        run: NETCART_SOFTWARE_VULKAN=1 node test/games.js native/dist/netcart-ares.node
       - name: Install
         working-directory: desktop
         run: npm ci

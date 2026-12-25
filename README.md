@@ -40,19 +40,44 @@ NetCart Desktop will run non-NetCart games including Commercial Roms, through th
 ![Four consoles in one Street Racer 64 race](docs/street-racer-4-consoles.png)
 
 Made another one? Pick a `GAME_ID` that is not in this table: a console only
-sees lobbies of its own game.
+sees lobbies of its own game. Then add it to `tools/games.json`, so that no
+NetCart update can break it unnoticed.
+
+## Games keep working
+
+A game that was released for NetCart keeps working, however much NetCart
+changes. [SPEC.md, section 5](SPEC.md#5-compatibility) has the rules. In short:
+
+- A game carries its own driver, so a new driver cannot break it. No game ever
+  has to be updated for a newer NetCart.
+- The registers, commands and records a released game uses do not change. New
+  things are added beside them.
+- Every released game is in a list, and a test plays each of them online, on
+  both emulator cores, whenever NetCart or the app changes. If one fails, the
+  change does not go out.
+
+It works both ways: games follow the specification. When something goes wrong
+between a game and NetCart:
+
+1. **Measure** it in the smallest ROM that shows it.
+2. **Confirm** whose bug it is, against SPEC.md and on both cores.
+3. **Check the other games** in the list: do they depend on the behaviour, and
+   do they still pass with the change?
+4. **Then decide.** If the game breaks the specification, the game is fixed. If
+   NetCart or the driver does, that is fixed, provided every released game
+   still passes. Otherwise the new behaviour is added beside the old one.
 
 ## What's in this repository
 
 | Folder | What it is |
 |---|---|
 | [`SPEC.md`](SPEC.md) | Bus interface, register map, commands, INFO records and the multiplayer protocol |
-| `driver/` | The game-side libdragon driver (`netcart.c`, `netcart.h`), and `netcart_tag.py`, which tags a ROM as a NetCart game |
+| `driver/` | The game-side libdragon driver (`netcart.c`, `netcart.h`, [its changelog](driver/CHANGELOG.md)), and `netcart_tag.py`, which tags a ROM as a NetCart game |
 | `reference-emulator/` | The NetCart bus side (the FPGA's registers, packet slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/`, a patch, and a ready-built web core in `dist/` |
 | `emu/` | The network side (the ESP32-S3 firmware) in JavaScript (`netcart-esp32.js`), and `air.js`, a simulated Wi-Fi room for tests |
 | `desktop/` | **NetCart Desktop**, the emulator app for Windows and Linux with online play over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
 | `desktop/native/` | The app's native engine: ares' N64 core with the NetCart on its cartridge bus ([desktop/native/README.md](desktop/native/README.md)) |
-| `tools/` | Tests, and `naval_net.z64`, the Naval Combat Operations test ROM they use |
+| `tools/` | Tests, `games.json`, the list of released games that have to keep working, and `naval_net.z64`, the Naval Combat Operations test ROM |
 | `docs/` | Screenshots from the tests |
 | `legacy/spec3/` | The earlier design for the Orion web emulator, which read the game's RAM. It cannot exist as hardware and is kept only for reference |
 
@@ -82,17 +107,9 @@ Raise the version you give `net_set_game()` with every change that makes two
 builds of your game disagree, such as a new packet layout or different
 physics. Consoles with different versions cannot join each other.
 
-**If your game runs libdragon's kernel** (`kernel_init()`), let the bus go
-idle after every register write. Otherwise libdragon's `dma_wait()` can sleep
-until an interrupt that never comes: the game hangs in ares, and by the same
-logic it would on a console, but not in the reference emulator. Street Racer
-64 does it in `wr()` of its copy of the driver
-([src/netcart.c](https://github.com/xenocide21/Street-Racing-64/blob/main/src/netcart.c)):
-
-```c
-io_write(NC_BASE + r, v);
-while (*(volatile uint32_t *)0xA4600010 & 3) { }   /* PI_STATUS: DMA or IO busy */
-```
+**If your game runs libdragon's kernel** (`kernel_init()`), use driver 1.1 or
+newer. With 1.0 such a game can hang in ares
+([why](driver/CHANGELOG.md)). Games without the kernel can stay on 1.0.
 
 **Try your game on both cores.** NetCart Desktop's *Emulator core* setting
 switches between Mupen64Plus (the reference core) and ares, and they do not

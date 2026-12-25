@@ -187,12 +187,13 @@ changed. To publish a release:
 
    Or, on GitHub, draft a new release with the new tag `desktop-v0.4.0`.
 
-The **NetCart Desktop release** workflow then builds the installer and the
-zip on GitHub's Windows machine and publishes them as the release, with the
+The **NetCart Desktop release** workflow then plays every released NetCart
+game online on both cores (`test/games.js`), builds the installer and the zip
+on GitHub's Windows machine and publishes them as the release, with the
 changelog section as its notes. A Linux machine adds the AppImage and the
-tar.gz a few minutes later. It stops, publishing nothing, if the tag's
-version is not the one in `package.json` or the changelog has no section for
-it. `npm run release-notes 0.4.0` runs the same check.
+tar.gz a few minutes later. It stops, publishing nothing, if a game fails, if
+the tag's version is not the one in `package.json` or if the changelog has no
+section for it. `npm run release-notes 0.4.0` checks the last two.
 
 ## How it works
 
@@ -222,6 +223,7 @@ xvfb-run -a node test/app-1p.js <ROM>               # one game offline: renderer
 xvfb-run -a node test/app-save.js <ROM> <save.srm>  # a save survives loading, playing and closing the window
 xvfb-run -a node test/app-speed.js <ROM> [seconds]  # the frame rate over a while
 node test/native-load.js native/dist/netcart-ares.node <ROM>   # the ares core loads, keeps a save, draws and unloads
+node test/games.js <core>                           # every released NetCart game plays online: once for each core (its first lines say how)
 node test/audio-slow.js                             # the sound stays whole below full speed
 ```
 

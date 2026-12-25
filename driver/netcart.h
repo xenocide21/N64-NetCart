@@ -11,6 +11,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define NET_DRIVER     "1.1"      /* this driver's version; CHANGELOG.md next to it says what changed */
+
 #define NET_MAX_NODES  4
 #define NET_BROADCAST  0xff
 #define NET_MTU        1400

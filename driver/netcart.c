@@ -58,7 +58,13 @@ static uint8_t rxbuf[NET_MTU + 8] __attribute__((aligned(16)));
 static uint8_t infobuf[32 * NET_MAX_LOBBIES] __attribute__((aligned(16)));
 
 static inline uint32_t rd(uint32_t r) { return io_read(NC_BASE + r); }
-static inline void wr(uint32_t r, uint32_t v) { io_write(NC_BASE + r, v); }
+/* Leaves the bus idle. With libdragon's kernel running (kernel_init), a DMA started while a register write is still
+ * on its way makes dma_wait sleep until an interrupt that only a DMA raises, and the game hangs. */
+static inline void wr(uint32_t r, uint32_t v)
+{
+    io_write(NC_BASE + r, v);
+    while (*(volatile uint32_t *)0xA4600010 & 3) { }    /* PI_STATUS: DMA or IO busy */
+}
 
 bool net_present(void)
 {

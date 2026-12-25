@@ -22,7 +22,37 @@ concurrency:
   group: desktop-release-${{ github.ref_name }}
 
 jobs:
+  games:
+    # nothing is released that breaks a game released for NetCart (SPEC.md, section 5)
+    if: startsWith(github.ref_name, 'desktop-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang cmake ninja-build
+          bash desktop/native/build.sh "$RUNNER_TEMP/engine"
+      - name: Every released game still plays online (Mupen64Plus)
+        working-directory: desktop
+        run: node test/games.js ../reference-emulator/dist/n64.js
+      - name: Every released game still plays online (ares)
+        working-directory: desktop
+        run: |
+          sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+          NETCART_SOFTWARE_VULKAN=1 node test/games.js native/dist/netcart-ares.node
+
   release:
+    needs: games
     if: startsWith(github.ref_name, 'desktop-v')
     runs-on: windows-latest
     defaults:

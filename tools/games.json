@@ -1,0 +1,26 @@
+[
+  {
+    "game": "Naval Combat Operations, alpha 0.10",
+    "driver": "1.0",
+    "rom": "https://raw.githubusercontent.com/xenocide21/Naval-Combat-Operations/30c1bc0617fec61db92ddab3eacfadc6e5c3a9f6/builds/NavalCombatOperations.z64",
+    "sha256": "52ede0d85d51ba31df8fe91425412c21c8b522143713609090f76b478d4fe48b",
+    "host": "600 DOWN 10 DOWN 10 DOWN 10 A 20 A 20 A 30 A 10 START 60 #menu A @hosting @ready 30 #lobby START @game 60 DOWN 10 A 40 A 240 START 600 @talking #playing",
+    "guest": "600 DOWN 10 DOWN 10 DOWN 10 A 20 A 20 A 30 A 10 START 60 #menu DOWN 10 A @found 20 A @joined 40 A @game 60 UP 10 A 40 A 840 @talking #playing"
+  },
+  {
+    "game": "Naval Combat Operations, an earlier test build",
+    "driver": "1.0",
+    "rom": "naval_net.z64",
+    "sha256": "5f40e8ff8240c6830ff9cf27d396c853230156302d6d8c1649f2240f0773f8b3",
+    "host": "240 DOWN 10 DOWN 10 A 20 A @hosting @ready 30 #lobby START @game 60 DOWN 10 A 40 A 240 START 600 @talking #playing",
+    "guest": "240 DOWN 10 DOWN 10 A 20 DOWN 10 A @found 20 A @joined 40 A @game 60 UP 10 A 40 A 840 @talking #playing"
+  },
+  {
+    "game": "Street Racer 64, 0.20.0",
+    "driver": "1.1",
+    "rom": "https://raw.githubusercontent.com/xenocide21/Street-Racing-64/3c7323d/builds/street_racing_64.z64",
+    "sha256": "3e63ebe7eb3f67a95ae0e3b6167649f06a0e839e57bde609e847ac84b1d2868e",
+    "host": "240 START 60 START 50 DOWN 20 DOWN 20 A 140 A @hosting @ready 30 #lobby DOWN 20 START @game 250 START 700 @talking #playing",
+    "guest": "240 START 60 START 50 DOWN 20 DOWN 20 A 20 DOWN @found 20 DOWN 10 A @joined @game 100 RIGHT 20 START 850 @talking #playing"
+  }
+]
