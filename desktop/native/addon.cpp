@@ -8,6 +8,7 @@
 #include <nall/main.hpp>
 #include "node.hpp"
 #include "netcart_dev.hpp"
+#include "opx_dev.hpp"
 
 namespace N = ares::Nintendo64;
 static constexpr u32 HEAP = 48 << 20, FB = 16 << 20, AUDIO = 40 << 20, SRAM = 44 << 20;
@@ -71,6 +72,7 @@ struct Host : ares::Platform {
 } host;
 
 static NetCartDevice netcart;
+static OpxDevice opx;
 static u8 sramShadow[SRAM_SIZE];
 
 // the console's save memory <-> the .srm layout at SRAM
@@ -93,10 +95,11 @@ static auto saveOut() -> void {
 static auto unload() -> void {
   if(!host.root) return;
   N::pi.detach(netcart);
+  N::pi.detach(opx);
   host.root->unload();
   host.root.reset(); host.stream.reset(); host.game.reset(); host.system.reset();
   host.w = host.h = host.audioFrames = host.joy = 0; memset(host.stick, 0, sizeof host.stick);
-  netcart.enabled = false; memset(sramShadow, 0, sizeof sramShadow);
+  netcart.enabled = false; opx.d = {}; memset(sramShadow, 0, sizeof sramShadow);
 }
 
 // 1: running; 0: the ROM was refused; -1: no usable Vulkan
@@ -124,8 +127,10 @@ static auto load(const char* path) -> int {
   if(auto port = host.root->find<ares::Node::Port>("Cartridge Slot")) { port->allocate(); port->connect(); }
   if(auto port = host.root->find<ares::Node::Port>("Controller Port 1")) { port->allocate("Gamepad"); port->connect(); }
   N::pi.attach(netcart, 2);
+  N::pi.attach(opx, 3);
   host.root->power();
   netcart.power();
+  opx.power();
   saveOut();
   return 1;
 }
@@ -143,6 +148,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
     host.audioFrames = min(host.audioFrames, 0x70000u);
     saveIn();
     host.root->run();
+    opx.time();
     break; }
   case 2: { std::lock_guard<std::mutex> guard(host.lock); u32 z = host.w * host.h * 4;
             if(z && z <= AUDIO - FB) memcpy(heap + FB, host.shown.data(), z); r = FB; break; }
@@ -156,7 +162,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   case 10: if(!a[0]) host.joy = a[1]; break;
   case 11: if(!a[0]) host.stick[a[1] & 1][a[2] & 1] = a[3]; break;
   case 12: unload(); break;
-  case 13: host.root->power(true); break;
+  case 13: host.root->power(true); opx.power(); break;
   case 20: netcart.enabled = a[0]; break;
   case 21: r = netcart.takeEvents(); break;
   case 22: r = netcart.get(a[0]); break;
@@ -166,6 +172,12 @@ static napi_value call(napi_env env, napi_callback_info info) {
   case 26: netcart.rxClear(); break;
   case 27: netcart.infoWrite(a[0], heap + a[1], a[2]); break;
   case 28: netcart.paramRead(heap + a[0]); break;
+  case 40: opx_dev_plug(&opx.d, a[0]); break;
+  case 41: opx_dev_connect(&opx.d, a[0], (opx_info_t*)(heap + a[1])); break;
+  case 42: opx_dev_disconnect(&opx.d, a[0]); break;
+  case 43: opx_dev_report(&opx.d, a[0], (opx_record_t*)(heap + a[1])); break;
+  case 44: opx_dev_publish(&opx.d); break;
+  case 45: r = opx_dev_feedback(&opx.d, a[0], (opx_feedback_t*)(heap + a[1])); break;
   }
   napi_value out; napi_create_double(env, r, &out); return out;
 }

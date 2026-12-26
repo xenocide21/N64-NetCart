@@ -9,6 +9,7 @@ half the CPU time of the WebAssembly cores.
   and `native.js` turns them into the same kind of Module object.
 - `netcart_dev.hpp` is the NetCart on ares' cartridge bus. Its registers are
   those of `reference-emulator/src/netcart_dev.c`: change both together.
+- `opx_dev.hpp` puts the virtual OPX (`opx_dev.c`) on the same bus.
 - Saves keep the layout of the `.srm` files the app already writes.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
   `scripts/vendor.js` packs it when it is there. GitHub does this

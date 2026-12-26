@@ -7,7 +7,7 @@
 /* global self, require, performance */
 const fs = require("fs"), path = require("path");
 
-let M = null, esp = null, medium = null, hub = null;
+let M = null, opx = null, padsNew = false, esp = null, medium = null, hub = null;
 let running = false, paused = false, stopping = false;
 let pad = { mask: 0, ax: 0, ay: 0 };
 let savePath = null, sramSaved = null, lastSramCheck = 0;
@@ -65,8 +65,8 @@ self.onmessage = (e) => {
   const m = e.data;
   try {
     if (m.type === "start") start(m).catch(fail);
-    else if (m.type === "input") pad = m;
-    else if (m.type === "pause") { paused = !!m.on; next = performance.now(); }
+    else if (m.type === "input") { pad = m; padsNew = true; }
+    else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (paused && opx) post({ type: "rumble-stop" }); }
     else if (m.type === "reset") { if (M) M._or_reset(); }
     else if (m.type === "stop") stop();
   } catch (err) { fail(err); }
@@ -120,6 +120,11 @@ async function start(m) {
   loadSram();
 
   if (m.mode !== "offline") await startNet(m, paths);
+  if (m.opx === "on" || m.opx === "simulate") {
+    const { OpxHost } = require(paths.opx);
+    if (OpxHost.available(M)) opx = new OpxHost({ Module: M, simulate: m.opx === "simulate", log: (t) => log("opx: " + t) });
+    else note = `${note ? note + " " : ""}This core has no OPX yet. Choose ares to try it.`;
+  }
 
   post({ type: "started", fps, aspect: M._or_aspect() || 4 / 3, sampleRate: M._or_sample_rate() || 44100,
          port: hub ? hub.port : null });
@@ -237,8 +242,13 @@ function runFrame(now) {
   M._or_set_joy(0, pad.mask >>> 0);
   M._or_set_analog(0, 0, 0, pad.ax | 0);
   M._or_set_analog(0, 0, 1, pad.ay | 0);
+  if (opx) {
+    if (padsNew && pad.pads) { opx.setPads(pad.pads, now); padsNew = false; }
+    opx.publish();
+  }
   M._or_run();
   freshHeap();
+  if (opx) for (const f of opx.feedback()) post({ type: "rumble", ...f });
   const n = M._or_audio_frames();
   if (n > 0) {
     const a = new Int16Array(n * 2);

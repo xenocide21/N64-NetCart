@@ -142,6 +142,36 @@ core on a 4-core cloud Xeon). No BIOS is needed for any game.
 `test/app-1p.js` plays one ROM in the app and reports the renderer and fps
 (`TEST_SWIFTSHADER=1` gives it software WebGL on a machine with no GPU).
 
+## OPX (test)
+
+The launcher's **OPX in the expansion port** choice plugs in a virtual
+Orion Peripheral Expansion, an add-on in
+development that gives homebrew modern controllers. It is off by default, and a
+game that does not look for it cannot notice it.
+
+- **With your gamepads**: every gamepad goes to OPX with its sticks, triggers
+  and buttons, and gets the game's rumble. It also stays the N64 controller, as
+  always. A gamepad the browser has no standard layout for arrives as "other",
+  with its buttons and axes in its own order.
+- **With simulated pressure**: the same, and each held button's pressure grows
+  from 0 to full in half a second. For testing games without a controller that
+  has pressure-sensitive buttons; the device's name says SIMULATED.
+
+Real button pressure (DualShock 3, original Xbox pads) does not get through the
+Gamepad API and is not supported yet, nor are wheels' force feedback, keyboards
+and mice. It works on the ares core. The Mupen64Plus core has the code
+(`reference-emulator/opx-core.patch`), but the builds in `reference-emulator/dist*`
+do not contain it yet.
+
+`opx/host.js` is the PC's side. The device is `native/opx_dev.c`; it,
+`opx_dev.h` and `opx_protocol.h` are copies from the Orion-Peripheral-Expansion
+project: change them there. Tests, with that project's test ROM (`tests/rom`):
+
+| Test | What it does |
+| --- | --- |
+| `node test/opx.js native/dist/netcart-ares.node opx-test.z64` | The ROM checks the protocol from the N64's side; a trigger goes in and comes back as rumble. `WITH_NETCART=1` plugs in a NetCart too |
+| `xvfb-run -a node test/app-opx.js opx-test.z64` | The same in the app, with a pretend gamepad; pausing stops the motors |
+
 ## Building
 
 ```bash

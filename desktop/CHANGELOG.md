@@ -4,6 +4,14 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.4.0-test.1 (not released)
+
+- **A virtual OPX** (Orion Peripheral Expansion, protocol 0.1) in the
+  expansion port, on the ares core. The launcher's **OPX** choice plugs it in;
+  off by default. Homebrew that supports it gets each gamepad in full: both
+  sticks, analog triggers, all buttons, and rumble. Face buttons have no real
+  pressure yet; **With simulated pressure** stands in for it in tests.
+
 ## 0.3.1 (2026-12-24)
 
 - **The ares core on Linux.** The AppImage and the tar.gz now bring it too,

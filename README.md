@@ -177,6 +177,10 @@ of build 2026.12.22-5 and Emscripten 3.1.52, then:
    HAVE_NETCART_REF=1 CPUOPTS="-O3 -pthread -msimd128 -DXXH_VECTOR=0" -j8`.
 3. Build `mupen64plus-rsp-cxd4/rsp.c` again with `-DARCH_MIN_SSE2 -msse2`
    added: Emscripten turns its SSE2 vector code into WebAssembly SIMD.
+   For the virtual OPX as well, apply `opx-core.patch` after the first patch,
+   copy `src/opx_m64p.[ch]` and `desktop/native/opx_dev.[ch]` and
+   `opx_protocol.h` into `mupen64plus-core/src/device/cart/`, and add
+   `HAVE_OPX=1` in step 2. The builds in `dist` and `dist-mt` do not have it yet.
 4. Archive the objects as in Orion's BUILD-NOTES, then run
    `reference-emulator/link-threaded.sh` from Orion's `retro-src` folder.
 

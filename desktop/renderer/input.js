@@ -91,4 +91,36 @@ class Input {
   }
 }
 
-window.NetCartInput = { Input, HELP };
+// Every gamepad in full, for the virtual OPX (opx/host.js). atRest: still
+// there, but with nothing pressed (the menu is open).
+function readPads(atRest) {
+  const out = [];
+  for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) {
+    if (!gp || !gp.connected) continue;
+    const motor = gp.vibrationActuator, effects = (motor && motor.effects) || [];
+    out.push({ index: gp.index, id: gp.id, standard: gp.mapping === "standard",
+               buttons: gp.buttons.map((b) => (atRest ? { v: 0, p: false } : { v: b.value, p: b.pressed })), axes: gp.axes.map((a) => (atRest ? 0 : a)),
+               motors: !!motor, triggerMotors: effects.includes("trigger-rumble") });
+  }
+  return out;
+}
+
+// Rumble that OPX passes on. A game sends its wishes up to 60 times a second;
+// the pad gets one when it changes, and again before the last one runs out.
+class Rumble {
+  constructor() { this.last = new Map(); }
+  play({ index, large, small, left, right }) {
+    const gp = navigator.getGamepads()[index], motor = gp && gp.vibrationActuator;
+    if (!motor) { this.last.delete(index); return; }
+    const key = [large, small, left, right].map((x) => Math.round(x * 100)).join(), was = this.last.get(index), now = performance.now();
+    if (was && was.key === key && (key === "0,0,0,0" || now - was.at < 200)) return;
+    this.last.set(index, { key, at: now });
+    if (key === "0,0,0,0") { motor.reset().catch(() => {}); return; }
+    const triggers = (motor.effects || []).includes("trigger-rumble") && (left || right);
+    motor.playEffect(triggers ? "trigger-rumble" : "dual-rumble",
+      { duration: 500, strongMagnitude: large, weakMagnitude: small, ...(triggers ? { leftTrigger: left, rightTrigger: right } : {}) }).catch(() => {});
+  }
+  stop() { for (const index of [...this.last.keys()]) this.play({ index, large: 0, small: 0, left: 0, right: 0 }); }
+}
+
+window.NetCartInput = { Input, HELP, readPads, Rumble };

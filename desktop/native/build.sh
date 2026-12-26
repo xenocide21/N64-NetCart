@@ -19,7 +19,7 @@ sed -i 's/^  atomic<bool> _vulkanNeedsLoad/public:\n&/' ares/n64/system/system.h
 # the WebAssembly cores: count it as none, except in tests
 sed -i 's/^  if(!context.init_instance_and_device(.*/&\n  if(context.get_gpu_props().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU \&\& !getenv("NETCART_SOFTWARE_VULKAN")) return;/' ares/n64/vulkan/vulkan.cpp
 grep -q NETCART_SOFTWARE_VULKAN ares/n64/vulkan/vulkan.cpp
-rm -rf netcart; mkdir netcart; cp "$HERE"/CMakeLists.txt "$HERE"/*.cpp "$HERE"/*.hpp "$HERE"/*.c netcart/
+rm -rf netcart; mkdir netcart; cp "$HERE"/CMakeLists.txt "$HERE"/*.cpp "$HERE"/*.hpp "$HERE"/*.h "$HERE"/*.c netcart/
 grep -q "add_subdirectory(netcart)" CMakeLists.txt || sed -i 's/^add_subdirectory(desktop-ui)/&\nadd_subdirectory(netcart)/' CMakeLists.txt
 HEADERS="$WORK/headers/node_modules/node-api-headers/include"
 if [ "${OS:-}" = Windows_NT ]; then

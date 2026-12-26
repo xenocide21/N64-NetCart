@@ -9,6 +9,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", "in game", "error"];
 
 let settings, paths, input;
+const rumble = new NetCartInput.Rumble();
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
 const CORE_NOTES = {
@@ -36,6 +37,9 @@ async function init() {
   const coreNote = () => { $("#core-note").textContent = CORE_NOTES[settings.core]; };
   coreNote();
   $("#core").addEventListener("change", () => { settings.core = $("#core").value; coreNote(); save({ core: settings.core }); });
+  if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
+  $("#opx").value = settings.opx;
+  $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
   $("#volume").value = settings.volume;
   $("#show-fps").checked = settings.showFps;
 
@@ -202,7 +206,7 @@ async function launch(mode, compat) {
   const glCanvas = newGlCanvas();
   const transfer = [romData];
   if (glCanvas) transfer.push(glCanvas);
-  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
 }
 
 function newGlCanvas() {
@@ -243,6 +247,8 @@ function onWorker(m) {
     }
     break;
   case "note": toast(m.text, 6000); break;
+  case "rumble": if (!paused || session.mode !== "offline") rumble.play(m); break;
+  case "rumble-stop": rumble.stop(); break;
   case "frame": frame = m; session.gotFrame = true; break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself
@@ -267,7 +273,7 @@ function endSession() {
     setTimeout(() => w.terminate(), 1500);
     worker = null;
   }
-  stopAudio();
+  stopAudio(); rumble.stop();
   session = null; frame = null; paused = false;
   canvas.hidden = false; $("#gl-screen").hidden = true;
   input.enabled = true;
@@ -337,7 +343,8 @@ function tick() {
   requestAnimationFrame(tick);
   if (!session || !session.started || !worker) return;
   const p = input.read();
-  worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay });
+  worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay,
+    pads: settings.opx === "off" ? null : NetCartInput.readPads(!input.enabled) });
   if (frame && frame !== lastDrawn) {
     if (canvas.width !== frame.w || canvas.height !== frame.h) { canvas.width = frame.w; canvas.height = frame.h; }
     ctx2d.putImageData(new ImageData(frame.data, frame.w, frame.h), 0, 0);
