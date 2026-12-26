@@ -90,13 +90,49 @@ node server.js 6464
 | Pause menu | Esc | Back |
 | Fullscreen | F11 | |
 
-Keys can be remapped with a `"keys"` object in `settings.json` (in the app's
-data folder: `%APPDATA%\NetCart Desktop` on Windows,
-`~/.config/NetCart Desktop` on Linux), mapping a
-[KeyboardEvent.code](https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values)
-to an N64 button name, e.g. `{ "keys": { "KeyZ": "A", "KeyX": "B" } }`.
-Button names: `A B Z L R START D_UP D_DOWN D_LEFT D_RIGHT C_UP C_DOWN C_LEFT
-C_RIGHT STICK_UP STICK_DOWN STICK_LEFT STICK_RIGHT STICK_HALF`.
+These are the defaults. **Controls**, at the bottom of the launcher and in the
+pause menu, changes them:
+
+- Click a box and press the key or gamepad button you want there. A stick can go
+  where a button goes, and the other way round.
+- **Set all** asks for every N64 button in turn; **Skip** leaves one as it is.
+- **+** adds a second key or button, **×** removes one, **Defaults** starts over.
+- An input does one thing: giving it a new job takes it from its old one, and the
+  menu says so.
+- Every gamepad model keeps its own layout. The menu shows the one you touched
+  last.
+
+Changes are kept in `settings.json` (in the app's data folder:
+`%APPDATA%\NetCart Desktop` on Windows, `~/.config/NetCart Desktop` on Linux)
+under `keys` and `pads`; `renderer/input.js` describes them.
+
+### Controller test
+
+**Test controller**, next to Controls, shows what each button, trigger and stick
+sends, tests the rumble, and says whether the face buttons are
+pressure-sensitive. Press them slowly: it judges by the values that arrive.
+
+Few controllers have such buttons. Xbox 360 and later pads, DualShock 4,
+DualSense and Switch pads have none; most of them have pressure in the triggers
+only. The original Xbox controller has them. So does the DualShock 3, but its
+pressure does not reach this app yet.
+
+### Original Xbox controllers
+
+NetCart Desktop reads them directly, with the pressure of A, B, X, Y, black and
+white. They need an adapter from the Xbox plug to USB. On Windows:
+
+1. Download [Xb2XInput](https://github.com/emoose/Xb2XInput/releases) and unpack
+   it. In its `x64` folder, run `install drivers.bat` as administrator, with the
+   controller plugged in, then restart the PC. This sets up Windows' own WinUSB
+   driver for the controller.
+2. Do not start Xb2XInput itself while NetCart Desktop runs. It would hold the
+   controller, and it turns it into an Xbox 360 pad, which has no button
+   pressure.
+3. Open **Test controller** in NetCart Desktop.
+
+This follows the report layout in Linux' driver and Xb2XInput's instructions. It
+has been tested with a simulated controller only, not with a real one yet.
 
 Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
 `settings.json`, within a second of the game writing them. A save is named
