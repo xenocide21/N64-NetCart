@@ -9,8 +9,20 @@ The window shows its version at the bottom of the launcher.
 - **A virtual OPX** (Orion Peripheral Expansion, protocol 0.1) in the
   expansion port, on the ares core. The launcher's **OPX** choice plugs it in;
   off by default. Homebrew that supports it gets each gamepad in full: both
-  sticks, analog triggers, all buttons, and rumble. Face buttons have no real
-  pressure yet; **With simulated pressure** stands in for it in tests.
+  sticks, analog triggers, all buttons, and rumble. Buttons
+  have pressure with an original Xbox controller; **With simulated pressure**
+  stands in for it with any other.
+- **A Controls menu.** Click an N64 button and press the key or gamepad button
+  you want for it, or let **Set all** ask for each in turn. Every gamepad model
+  keeps its own layout. Key changes made in `settings.json` still count.
+- **A controller test page**: what every button and stick sends, a rumble test,
+  and whether the controller's buttons are pressure-sensitive.
+- **Original Xbox controllers** are read directly over USB, with the pressure of
+  their buttons. They need the WinUSB driver (see README.md). Not yet tried with
+  a real one.
+- Gamepads without a standard layout: the third and fourth axis no longer press C
+  buttons by default. On many of them those are triggers, which held C-up down.
+  Their D-pad works by default when it arrives as an axis.
 
 ## 0.3.1 (2026-12-24)
 

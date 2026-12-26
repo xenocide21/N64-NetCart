@@ -74,9 +74,20 @@ const pad = (id, more = {}) => ({ index: 0, id, standard: true, axes: [0, 0, 0, 
   const shot = () => { const w = M._or_fb_w(), h = M._or_fb_h(), at = M._or_fb(); if (picture && w) png(picture, w, h, Uint8Array.from(M.HEAPU8.subarray(at, at + w * h * 4), (x, i) => i % 4 === 3 ? 255 : x)); };
   shot();
 
+  // pressure: only where it is real, and exactly what came in
+  const seen = {}, report = M._opx_report, connect = M._opx_connect;
+  M._opx_report = (i, at) => { seen.pressure = [...M.HEAPU8.subarray(at + 32, at + 44)]; return report(i, at); };
+  M._opx_connect = (i, at) => { seen.mask = M.HEAPU8[at + 14] | M.HEAPU8[at + 15] << 8; return connect(i, at); };
+  const none = pad("Pad"); none.buttons[0] = { v: 0.4, p: true }; run(2, [none]);
+  assert.deepStrictEqual([seen.mask, Math.max(...seen.pressure)], [0, 0]);
+  const real = pad("Original Xbox controller", { pressure: [0, 1, 2, 3, 4, 5] });
+  real.buttons[0] = { v: 90 / 255, p: true }; real.buttons[5] = { v: 200 / 255, p: true }; run(2, [real]);
+  assert.deepStrictEqual([seen.mask, seen.pressure], [0x3f, [90, 0, 0, 0, 0, 200, 0, 0, 0, 0, 0, 0]]);
+
   // pulling the cable stops the motor
   run(1, []); const slotsLeft = opx.slots.filter(Boolean).length;
   const ok = passed === (process.env.WITH_NETCART ? 27 : 24) && failed === 0 && Math.abs(rumble - 0.5) < 0.001 && slotsLeft === 0;
   console.log(ok ? "OK" : "FAILED");
+  M._or_unload();                 // ares can crash when the program ends with a game still loaded
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });

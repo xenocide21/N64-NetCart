@@ -2,13 +2,13 @@
 // The emulator runs in emu-worker.js; this file draws its frames, plays its
 // audio and sends it the controller state.
 "use strict";
-/* global host, NetCartInput */
+/* global host, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest */
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", "in game", "error"];
 
-let settings, paths, input;
+let settings, paths, input, controls, padTest;
 const rumble = new NetCartInput.Rumble();
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
@@ -24,7 +24,10 @@ const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
 async function init() {
   settings = await host.getSettings();
   paths = await host.paths();
-  input = new NetCartInput.Input(settings.keys);
+  input = new NetCartInput.Input(settings.keys, settings.pads);
+  const xid = NetCartInput.Input.extra = new NetCartXid.XidPads(navigator.usb);
+  controls = new ControlsMenu({ input, save });
+  padTest = new PadTest({ input, names: PadNames, xid });
   input.onMenu = () => { if (session && session.started) togglePause(); };
 
   $("#version").textContent = `v${paths.version}`;
@@ -42,9 +45,6 @@ async function init() {
   $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
   $("#volume").value = settings.volume;
   $("#show-fps").checked = settings.showFps;
-
-  $("#controls-body").innerHTML = NetCartInput.HELP
-    .map(([a, k, g]) => `<tr><td>${a}</td><td>${k}</td><td>${g}</td></tr>`).join("");
 
   const ips = await host.addresses();
   const portNow = () => $("#port").value || 6464;
@@ -71,7 +71,8 @@ async function init() {
   $$(".mode").forEach((b) => b.onclick = () => selectMode(b.dataset.mode));
   $$(".go").forEach((b) => b.onclick = () => launch(b.dataset.go));
   $("#join-address").addEventListener("keydown", (e) => { if (e.key === "Enter") launch("join"); });
-  $("#show-controls").onclick = () => { $("#controls").hidden = false; };
+  $("#show-controls").onclick = () => controls.open();
+  $("#show-pad-test").onclick = () => padTest.open();
   selectMode(settings.mode || "offline");
 
   $("#pause").addEventListener("click", (e) => { if (e.target.id === "pause") togglePause(false); });
@@ -84,8 +85,8 @@ async function init() {
   $("#show-fps").addEventListener("change", () => save({ showFps: $("#show-fps").checked }));
 
   addEventListener("keydown", (e) => {
+    if (padTest.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.code === "F11") { e.preventDefault(); host.fullscreen(); }
-    if (e.code === "Escape" && !$("#controls").hidden) { $("#controls").hidden = true; e.stopPropagation(); }
   }, true);
   addEventListener("resize", fit);
   let hideT = 0;
@@ -277,7 +278,7 @@ function endSession() {
   session = null; frame = null; paused = false;
   canvas.hidden = false; $("#gl-screen").hidden = true;
   input.enabled = true;
-  $("#pause").hidden = true; $("#controls").hidden = true;
+  $("#pause").hidden = true; controls.close(); padTest.close();
   $("#game").hidden = true; $("#launcher").hidden = false;
   $$(".go").forEach((b) => { b.disabled = false; });
   $("#hud-net").textContent = ""; $("#hud-fps").textContent = "";
@@ -298,8 +299,10 @@ function togglePause(on) {
 function act(a) {
   if (a === "resume") togglePause(false);
   else if (a === "fullscreen") host.fullscreen();
-  else if (a === "controls") $("#controls").hidden = false;
-  else if (a === "close-controls") $("#controls").hidden = true;
+  else if (a === "controls") controls.open();
+  else if (a === "close-controls") controls.close();
+  else if (a === "pad-test") { controls.close(); padTest.open(); }
+  else if (a === "close-pad-test") padTest.close();
   else if (a === "reset") { if (worker) worker.postMessage({ type: "reset" }); togglePause(false); }
   else if (a === "quit") endSession();
 }

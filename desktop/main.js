@@ -121,6 +121,9 @@ function createWindow() {
     },
   });
   Menu.setApplicationMenu(null);
+  // The window reads original Xbox controllers over USB (renderer/xid.js). It
+  // only ever loads the app's own pages.
+  win.webContents.session.setDevicePermissionHandler((d) => d.deviceType === "usb" && d.origin.startsWith("file:"));
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   if (process.env.NETCART_DEVTOOLS) win.webContents.openDevTools({ mode: "detach" });

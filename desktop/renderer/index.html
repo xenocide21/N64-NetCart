@@ -112,7 +112,7 @@
   </div>
 
   <footer class="foot">
-    <button id="show-controls" class="link">Controls</button>
+    <span class="tools"><button id="show-controls" class="link">Controls</button><button id="show-pad-test" class="link">Test controller</button></span>
     <span id="version" class="muted"></span>
   </footer>
 </main>
@@ -150,16 +150,57 @@
 <div id="controls" class="overlay" hidden>
   <div class="dialog wide">
     <h2>Controls</h2>
-    <table>
-      <thead><tr><th>N64</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
-      <tbody id="controls-body"></tbody>
-    </table>
-    <p class="muted">Keys can be changed with a <code>"keys"</code> entry in settings.json (in the app's data folder).</p>
-    <button class="btn primary" data-act="close-controls">Close</button>
+    <p class="muted">Click a box, then press the key or button you want there. A box lights up while you press it. Esc (menu) and F11 (fullscreen) are fixed.</p>
+    <div class="controls-table">
+      <table>
+        <thead><tr>
+          <th>N64</th>
+          <th>Keyboard
+            <span class="tools"><button id="set-keys" class="link" type="button">Set all</button><button id="default-keys" class="link" type="button">Defaults</button></span></th>
+          <th>Gamepad: <span id="pad-name"></span>
+            <span class="tools"><button id="set-pad" class="link" type="button">Set all</button><button id="default-pad" class="link" type="button">Defaults</button></span></th>
+        </tr></thead>
+        <tbody id="controls-body"></tbody>
+      </table>
+    </div>
+    <p id="controls-message" class="message" role="status"></p>
+    <div class="row">
+      <button class="btn primary" data-act="close-controls">Done</button>
+      <button class="btn" type="button" data-act="pad-test">Test controller</button>
+      <button id="skip" class="btn" type="button" hidden>Skip</button>
+      <button id="cancel" class="btn" type="button" hidden>Cancel</button>
+    </div>
   </div>
 </div>
 
+<!-- ============ controller test ============ -->
+<div id="pad-test" class="overlay" hidden>
+  <div class="dialog wide">
+    <h2>Controller test</h2>
+    <p><b id="pad-test-name"></b></p>
+    <p id="pad-test-verdict" class="verdict" role="status"></p>
+    <p id="pad-test-blocked" class="muted" hidden>An original Xbox controller is plugged in, but it could not be opened. It needs the WinUSB driver, and Xb2XInput must not be running. NetCart Desktop's README says how, under Original Xbox controllers.</p>
+    <div id="pad-test-body" class="test-body" hidden>
+      <div id="pad-test-buttons" class="test-buttons"></div>
+      <div class="test-sticks">
+        <svg viewBox="0 0 100 100" role="img" aria-label="Left stick"><circle class="ring" cx="50" cy="50" r="46"/><circle id="pad-test-left" class="dot" cx="50" cy="50" r="7"/></svg>
+        <small>Left stick</small>
+        <svg viewBox="0 0 100 100" role="img" aria-label="Right stick"><circle class="ring" cx="50" cy="50" r="46"/><circle id="pad-test-right" class="dot" cx="50" cy="50" r="7"/></svg>
+        <small>Right stick</small>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn primary" data-act="close-pad-test">Done</button>
+      <button id="pad-test-rumble" class="btn" type="button">Test rumble</button>
+      <button id="pad-test-again" class="btn" type="button">Start over</button>
+    </div>
+  </div>
+</div>
+
+<script src="xid.js"></script>
 <script src="input.js"></script>
+<script src="controls.js"></script>
+<script src="pad-test.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

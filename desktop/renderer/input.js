@@ -1,12 +1,19 @@
-// Keyboard and gamepad -> one N64 controller.
+// Keyboard and gamepads -> one N64 controller.
 // The core runs with "independent C buttons", so each N64 button has its own
 // RetroPad bit (see the core's emulate_game_controller_via_libretro.c).
+//
+// What does what can be changed in the Controls menu (controls.js). settings.json
+// holds only what differs from the defaults below:
+//   "keys": { "<KeyboardEvent.code>": "<action>" }, "" takes a default key away
+//   "pads": { "<gamepad id>": { "<source>": "<action>" } }, the same for each gamepad
+// A gamepad's sources: "b3" is a button, "a1-" and "a1+" are the two ends of an
+// axis, "h9:2" is a direction (0 up, 2 right, 4 down, 6 left) of a D-pad that
+// arrives as an axis.
 "use strict";
 
 const N64 = { A: 0, B: 1, L: 2, START: 3, D_UP: 4, D_DOWN: 5, D_LEFT: 6, D_RIGHT: 7,
               C_DOWN: 8, C_UP: 9, C_LEFT: 10, C_RIGHT: 11, Z: 12, R: 13 };
 
-// KeyboardEvent.code -> N64 button. Can be overridden with "keys" in settings.json.
 const DEFAULT_KEYS = {
   ArrowUp: "D_UP", ArrowDown: "D_DOWN", ArrowLeft: "D_LEFT", ArrowRight: "D_RIGHT",
   KeyI: "C_UP", KeyK: "C_DOWN", KeyJ: "C_LEFT", KeyL: "C_RIGHT",
@@ -15,35 +22,57 @@ const DEFAULT_KEYS = {
   ShiftLeft: "STICK_HALF",
 };
 
-// Standard gamepad layout (Xbox names) -> N64 button
-const PAD_BUTTONS = { 0: "A", 2: "B", 3: "C_UP", 1: "C_DOWN", 6: "Z", 5: "R", 7: "R", 4: "L", 9: "START",
-                      12: "D_UP", 13: "D_DOWN", 14: "D_LEFT", 15: "D_RIGHT" };
+// for the browser's standard gamepad layout
+const DEFAULT_PAD = {
+  b0: "A", b2: "B", b6: "Z", b5: "R", b7: "R", b4: "L", b9: "START", b8: "MENU",
+  b12: "D_UP", b13: "D_DOWN", b14: "D_LEFT", b15: "D_RIGHT",
+  b3: "C_UP", b1: "C_DOWN", "a3-": "C_UP", "a3+": "C_DOWN", "a2-": "C_LEFT", "a2+": "C_RIGHT",
+  "a1-": "STICK_UP", "a1+": "STICK_DOWN", "a0-": "STICK_LEFT", "a0+": "STICK_RIGHT",
+};
+// For any other layout the numbers are a guess. The third and fourth axis are
+// left out: on many pads they are triggers, which rest at one end and would
+// hold a C button down.
+const DEFAULT_OTHER = {
+  ...Object.fromEntries(Object.entries(DEFAULT_PAD).filter(([source]) => !/^a[23]/.test(source))),
+  "h9:0": "D_UP", "h9:2": "D_RIGHT", "h9:4": "D_DOWN", "h9:6": "D_LEFT",
+};
 const DEADZONE = 0.15;
+const PRESSED = 0.5;                       // how far an axis has to go to count as a button
+const FIXED_KEYS = ["Escape", "F11"];      // the pause menu and fullscreen
 
-const HELP = [
-  ["Control stick", "W A S D (hold Left Shift for half tilt)", "Left stick"],
-  ["D-pad (menus)", "Arrow keys", "D-pad"],
-  ["A", "U", "A"],
-  ["B", "O", "X"],
-  ["Z trigger", "Space", "Left trigger"],
-  ["R", "E", "Right bumper / right trigger"],
-  ["L", "Q", "Left bumper"],
-  ["C buttons", "I J K L", "Right stick (also Y = C-up, B = C-down)"],
-  ["Start", "Enter", "Start / Menu"],
-  ["Pause menu", "Esc", "Back / View"],
-  ["Fullscreen", "F11", ""],
-];
+const merge = (defaults, changes) => Object.fromEntries(Object.entries({ ...defaults, ...(changes || {}) }).filter(([, action]) => action));
+// what differs from the defaults: the part worth storing
+function changesFrom(defaults, map) {
+  const out = {};
+  for (const k of Object.keys(map)) if (map[k] !== defaults[k]) out[k] = map[k];
+  for (const k of Object.keys(defaults)) if (!map[k]) out[k] = "";
+  return out;
+}
+
+// how far a source is pressed, 0 to 1
+function strength(gp, source) {
+  const m = /^(?:b(\d+)|a(\d+)([+-])|h(\d+):(\d))$/.exec(source);
+  if (!m) return 0;
+  if (m[1]) { const b = gp.buttons[m[1]]; return b ? Math.max(b.value, b.pressed ? 1 : 0) : 0; }
+  if (m[2]) return Math.max(0, Math.min(1, (m[3] === "+" ? 1 : -1) * (gp.axes[m[2]] || 0)));
+  const at = hatStep(gp.axes[m[4]]);
+  return at >= 0 && [0, 1, 7].includes((at - m[5] + 8) % 8) ? 1 : 0;
+}
+// Such a D-pad gives -1 for up, then steps of 2/7 clockwise, and more than 1 at rest.
+function hatStep(v) { return v === undefined || v > 1.05 || v < -1.05 ? -1 : Math.round((v + 1) * 3.5); }
 
 class Input {
-  constructor(keys) {
-    this.keys = { ...DEFAULT_KEYS, ...(keys || {}) };
+  constructor(keys, pads) {
+    this.keys = merge(DEFAULT_KEYS, keys);
+    this.pads = { ...(pads || {}) };
+    this.padMaps = new Map();
     this.down = new Set();
     this.enabled = true;
     this.onMenu = null;
-    this.backWasDown = false;
+    this.menuWasDown = false;
     addEventListener("keydown", (e) => {
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-      if (this.keys[e.code] || e.code === "Escape" || e.code === "F11") e.preventDefault();
+      if (this.enabled && this.keys[e.code] || FIXED_KEYS.includes(e.code)) e.preventDefault();
       if (!e.repeat && e.code === "Escape" && this.onMenu) this.onMenu();
       this.down.add(e.code);
     });
@@ -51,13 +80,35 @@ class Input {
     addEventListener("blur", () => this.down.clear());
   }
 
+  // the browser's gamepads, and the ones xid.js reads by itself
+  static gamepads() {
+    const own = Input.extra ? Input.extra.list() : [];
+    return [...(navigator.getGamepads ? navigator.getGamepads() : []), ...own].filter((gp) => gp && gp.connected);
+  }
+
+  padDefaults(id) {
+    const gp = Input.gamepads().find((p) => p.id === id);
+    return !gp || gp.mapping === "standard" ? DEFAULT_PAD : DEFAULT_OTHER;
+  }
+  padMap(id) {
+    if (!this.padMaps.has(id)) this.padMaps.set(id, merge(this.padDefaults(id), this.pads[id]));
+    return this.padMaps.get(id);
+  }
+  // both return what belongs in settings.json
+  setKeys(map) { this.keys = merge({}, map); return changesFrom(DEFAULT_KEYS, map); }
+  setPad(id, map) {
+    this.padMaps.set(id, merge({}, map));
+    const changes = changesFrom(this.padDefaults(id), map);
+    if (Object.keys(changes).length) this.pads[id] = changes; else delete this.pads[id];
+    return this.pads;
+  }
+
   // -> { mask, ax, ay } for the core (ax/ay in -32767..32767, y down)
   read() {
-    if (!this.enabled) return { mask: 0, ax: 0, ay: 0 };
+    if (!this.enabled) { this.menuWasDown = this.menuDown(); return { mask: 0, ax: 0, ay: 0 }; }
     let mask = 0, kx = 0, ky = 0, half = false;
     for (const code of this.down) {
       const b = this.keys[code];
-      if (!b) continue;
       if (b === "STICK_UP") ky -= 1; else if (b === "STICK_DOWN") ky += 1;
       else if (b === "STICK_LEFT") kx -= 1; else if (b === "STICK_RIGHT") kx += 1;
       else if (b === "STICK_HALF") half = true;
@@ -66,28 +117,32 @@ class Input {
     let ax = kx * (half ? 0.5 : 1), ay = ky * (half ? 0.5 : 1);
     if (kx && ky) { ax *= Math.SQRT1_2; ay *= Math.SQRT1_2; }
 
-    let back = false;
-    for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) {
-      if (!gp || !gp.connected) continue;
-      gp.buttons.forEach((btn, i) => {
-        if (!btn.pressed) return;
-        const b = PAD_BUTTONS[i];
-        if (b) mask |= 1 << N64[b];
-        if (i === 8) back = true;
-      });
-      const [lx, ly, rx, ry] = [gp.axes[0] || 0, gp.axes[1] || 0, gp.axes[2] || 0, gp.axes[3] || 0];
-      const r = Math.hypot(lx, ly);
+    for (const gp of Input.gamepads()) {
+      const stick = { STICK_UP: 0, STICK_DOWN: 0, STICK_LEFT: 0, STICK_RIGHT: 0 };
+      for (const [source, action] of Object.entries(this.padMap(gp.id))) {
+        const v = strength(gp, source);
+        if (action in stick) stick[action] = Math.max(stick[action], v);
+        else if (N64[action] !== undefined && this.isOn(gp, source, v)) mask |= 1 << N64[action];
+      }
+      const x = stick.STICK_RIGHT - stick.STICK_LEFT, y = stick.STICK_DOWN - stick.STICK_UP, r = Math.hypot(x, y);
       if (r > DEADZONE) {
         const k = Math.min(1, (r - DEADZONE) / (1 - DEADZONE)) / r;
-        ax = lx * k; ay = ly * k;
+        ax = x * k; ay = y * k;
       }
-      if (rx < -0.5) mask |= 1 << N64.C_LEFT; if (rx > 0.5) mask |= 1 << N64.C_RIGHT;
-      if (ry < -0.5) mask |= 1 << N64.C_UP;   if (ry > 0.5) mask |= 1 << N64.C_DOWN;
     }
-    if (back && !this.backWasDown && this.onMenu) this.onMenu();
-    this.backWasDown = back;
+    const menu = this.menuDown();
+    if (menu && !this.menuWasDown && this.onMenu) this.onMenu();
+    this.menuWasDown = menu;
     const clamp = (v) => Math.max(-32767, Math.min(32767, Math.round(v * 32767)));
     return { mask, ax: clamp(ax), ay: clamp(ay) };
+  }
+
+  // a button counts as pressed when the browser says so, an axis from halfway
+  isOn(gp, source, v = strength(gp, source)) {
+    return source[0] === "b" ? !!(gp.buttons[source.slice(1)] || {}).pressed : v > PRESSED;
+  }
+  menuDown() {
+    return Input.gamepads().some((gp) => Object.entries(this.padMap(gp.id)).some(([s, a]) => a === "MENU" && this.isOn(gp, s)));
   }
 }
 
@@ -95,12 +150,11 @@ class Input {
 // there, but with nothing pressed (the menu is open).
 function readPads(atRest) {
   const out = [];
-  for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) {
-    if (!gp || !gp.connected) continue;
+  for (const gp of Input.gamepads()) {
     const motor = gp.vibrationActuator, effects = (motor && motor.effects) || [];
     out.push({ index: gp.index, id: gp.id, standard: gp.mapping === "standard",
                buttons: gp.buttons.map((b) => (atRest ? { v: 0, p: false } : { v: b.value, p: b.pressed })), axes: gp.axes.map((a) => (atRest ? 0 : a)),
-               motors: !!motor, triggerMotors: effects.includes("trigger-rumble") });
+               pressure: gp.pressure || null, motors: !!motor, triggerMotors: effects.includes("trigger-rumble") });
   }
   return out;
 }
@@ -110,7 +164,7 @@ function readPads(atRest) {
 class Rumble {
   constructor() { this.last = new Map(); }
   play({ index, large, small, left, right }) {
-    const gp = navigator.getGamepads()[index], motor = gp && gp.vibrationActuator;
+    const gp = Input.gamepads().find((p) => p.index === index), motor = gp && gp.vibrationActuator;
     if (!motor) { this.last.delete(index); return; }
     const key = [large, small, left, right].map((x) => Math.round(x * 100)).join(), was = this.last.get(index), now = performance.now();
     if (was && was.key === key && (key === "0,0,0,0" || now - was.at < 200)) return;
@@ -123,4 +177,4 @@ class Rumble {
   stop() { for (const index of [...this.last.keys()]) this.play({ index, large: 0, small: 0, left: 0, right: 0 }); }
 }
 
-window.NetCartInput = { Input, HELP, readPads, Rumble };
+window.NetCartInput = { Input, DEFAULT_KEYS, FIXED_KEYS, PRESSED, strength, hatStep, readPads, Rumble };

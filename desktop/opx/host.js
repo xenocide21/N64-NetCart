@@ -3,13 +3,14 @@
 // N64 sees of it is in native/opx_dev.c; the protocol is in the
 // Orion-Peripheral-Expansion project (docs/protocol/opx-protocol.md).
 //
-// Only what a browser really knows goes in. The Gamepad API gives no pressure
-// for face buttons, so no pad gets a pressure mask, except in the simulation,
-// which says so in the device's name.
+// Only what the window really knows goes in. The Gamepad API gives no pressure
+// for face buttons, so its pads get no pressure mask. Original Xbox controllers,
+// which renderer/xid.js reads by itself, do. In the simulation every pad has
+// one, and the device's name says so.
 "use strict";
 
 const SLOTS = 8;
-const TYPE = { GAMEPAD: 1, OTHER: 6 }, LINK_VIRTUAL = 3;
+const TYPE = { GAMEPAD: 1, OTHER: 6 }, LINK_USB = 0, LINK_VIRTUAL = 3;
 const AXES = { STICKS: 0xf, TRIGGERS: 0x30 }, FB = { MOTORS: 3, TRIGGERS: 4 };
 const PRESSURE_ALL = 0x3ff;
 const PRESS_MS = 500;                  // simulation: from touched to fully pressed
@@ -49,7 +50,8 @@ class OpxHost {
     return v;
   }
 
-  // pads: [{ index, id, standard, buttons: [{ v, p }], axes: [], motors, triggerMotors }]
+  // pads: [{ index, id, standard, buttons: [{ v, p }], axes: [], motors, triggerMotors,
+  //          pressure: the standard buttons whose v is a real pressure, or null }]
   setPads(pads, now) {
     const keys = pads.map((p) => `${p.index} ${p.id}`);
     this.slots.forEach((s, i) => {
@@ -71,16 +73,17 @@ class OpxHost {
 
   connect(i, p) {
     const v = this.view(128), { name, vendor, product } = identify(p.id);
-    const sim = this.simulate && p.standard;
+    const sim = this.simulate && p.standard && !p.pressure;
+    const mask = sim ? PRESSURE_ALL : (p.pressure || []).reduce((m, b) => m | 1 << PRESSURE[STANDARD[b]], 0);
     v.setUint8(0, p.standard ? TYPE.GAMEPAD : TYPE.OTHER);
-    v.setUint8(1, LINK_VIRTUAL);
+    v.setUint8(1, p.pressure ? LINK_USB : LINK_VIRTUAL);
     v.setUint16(4, vendor, true); v.setUint16(6, product, true);
     let has = 0;
     p.buttons.forEach((b, k) => { const bit = p.standard ? STANDARD[k] : k; if (bit !== undefined && bit < 32) has |= 1 << bit; });
     v.setUint32(8, has >>> 0, true);
     v.setUint16(12, p.standard ? AXES.STICKS | (this.analogTriggers(p) ? AXES.TRIGGERS : 0) : (1 << Math.min(12, p.axes.length)) - 1, true);
-    v.setUint16(14, sim ? PRESSURE_ALL : 0, true);
-    v.setUint8(16, sim ? 8 : 0);
+    v.setUint16(14, mask, true);
+    v.setUint8(16, mask ? 8 : 0);
     v.setUint16(18, (p.motors ? FB.MOTORS : 0) | (p.triggerMotors ? FB.TRIGGERS : 0), true);
     const text = (sim ? "SIMULATED " : "") + name;
     for (let k = 0; k < Math.min(31, text.length); k++) v.setUint8(64 + k, text.charCodeAt(k));
@@ -99,7 +102,8 @@ class OpxHost {
       if (this.analogTriggers(p)) [6, 7].forEach((b, k) => v.setUint16(16 + 2 * k, u16(p.buttons[b] && p.buttons[b].v), true));
       const hat = HAT[bits >> 8 & 15];
       v.setUint8(31, hat === undefined ? 8 : hat);
-      if (this.simulate) for (const [bit, index] of Object.entries(PRESSURE)) {
+      for (const b of p.pressure || []) v.setUint8(32 + PRESSURE[STANDARD[b]], Math.round(p.buttons[b].v * 255));
+      if (this.simulate && !p.pressure) for (const [bit, index] of Object.entries(PRESSURE)) {
         if (!(bits >> bit & 1)) { delete s.held[bit]; continue; }
         if (s.held[bit] === undefined) s.held[bit] = now;
         v.setUint8(32 + index, Math.max(1, Math.min(255, Math.round((now - s.held[bit]) / PRESS_MS * 255))));
