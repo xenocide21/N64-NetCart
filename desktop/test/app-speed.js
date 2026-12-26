@@ -3,6 +3,7 @@
 //
 //   xvfb-run -a node test/app-speed.js <rom> [seconds]
 //   NETCART_CORE=compat ... (the single-threaded core)
+//   CORE=mupen or ares ... (the launcher's choice)
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -11,7 +12,7 @@ const ROM = path.resolve(romArg), APP = path.resolve(__dirname, "..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-speed-"));
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, showFps: true }));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, showFps: true, core: process.env.CORE || "auto" }));
   const app = await electron.launch({ executablePath: require(path.join(APP, "node_modules", "electron")),
     args: [APP, "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow();

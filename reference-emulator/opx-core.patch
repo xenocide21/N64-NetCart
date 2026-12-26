@@ -1,10 +1,10 @@
 diff --git a/Makefile.common b/Makefile.common
-index 82b311f..a264651 100644
+index 168e34d..6164876 100644
 --- a/Makefile.common
 +++ b/Makefile.common
-@@ -398,6 +398,13 @@ CFLAGS      += -DHAVE_NETCART_REF
- CXXFLAGS    += -DHAVE_NETCART_REF
- endif
+@@ -392,6 +392,13 @@ SOURCES_CXX   += \
+ 	$(VIDEODIR_GLIDEN64)/src/GLideNHQ/TxUtil.cpp \
+ 	$(VIDEODIR_GLIDEN64)/src/RSP_LoadMatrix.cpp
  
 +# Virtual OPX (Orion Peripheral Expansion) on the cartridge bus.
 +ifeq ($(HAVE_OPX), 1)
@@ -17,10 +17,10 @@ index 82b311f..a264651 100644
  CFLAGS      += -DHAVE_THR_AL
  CXXFLAGS    += -DHAVE_THR_AL
 diff --git a/mupen64plus-core/src/device/device.c b/mupen64plus-core/src/device/device.c
-index 15ae5d8..95628eb 100644
+index 199049b..e4cd1d7 100644
 --- a/mupen64plus-core/src/device/device.c
 +++ b/mupen64plus-core/src/device/device.c
-@@ -83,6 +83,12 @@ static void get_pi_dma_handler(struct cart* cart, struct dd_controller* dd, uint
+@@ -84,6 +84,12 @@ static void get_pi_dma_handler(struct cart* cart, struct dd_controller* dd, uint
          /* 0x08000000 - 0x0fffffff : dom2 addr2, cart save */
          RW(cart, cart_dom2);
      }
@@ -34,27 +34,27 @@ index 15ae5d8..95628eb 100644
          /* 0x05000000 - 0x05ffffff : dom2 addr1, dd buffers */
          /* 0x06000000 - 0x07ffffff : dom1 addr1, dd rom */
 @@ -278,6 +284,9 @@ void init_device(struct device* dev,
+         { A(MM_DOM2_ADDR2, 0x1ffff), M64P_MEM_FLASHRAMSTAT, { &dev->cart, RW(cart_dom2) }, { NULL, 0x1ffff, 0} },
          { A(MM_IS_VIEWER, 0xfff), M64P_MEM_NOTHING, { &dev->is, RW(is_viewer) }, { NULL, 0xfff, 0 } },
- #ifdef HAVE_NETCART_REF
-         { A(NC_BASE, NC_MASK), M64P_MEM_NOTHING, { &dev->netcart, RW(netcart_dev) }, { NULL, NC_MASK, 0 } },
-+#endif
+         { A(MM_CART_ROM, min(rom_size-1, 0xfbfffff)), M64P_MEM_ROM, { &dev->cart.cart_rom, RW(cart_rom) }, { NULL, rom_size-1, RETRO_MEMDESC_CONST } },
 +#ifdef HAVE_OPX
 +        { A(OPX_BASE, OPX_WINDOW_SIZE - 1), M64P_MEM_NOTHING, { NULL, RW(opx) }, { NULL, OPX_WINDOW_SIZE - 1, 0 } },
- #endif
-         { A(MM_CART_ROM, min(rom_size-1, 0xfbfffff)), M64P_MEM_ROM, { &dev->cart.cart_rom, RW(cart_rom) }, { NULL, rom_size-1, RETRO_MEMDESC_CONST } },
++#endif
          { A(MM_PIF_MEM, 0xffff), M64P_MEM_PIF, { &dev->pif, RW(pif_mem) }, { NULL, 0xffff, 0 } }
-@@ -368,6 +377,9 @@ void poweron_device(struct device* dev)
+     };
+ 
+@@ -373,6 +382,9 @@ void poweron_device(struct device* dev)
      poweron_cart(&dev->cart);
  
      poweron_is_viewer(&dev->is);
 +#ifdef HAVE_OPX
 +    poweron_opx(&dev->r4300);
 +#endif
- #ifdef HAVE_NETCART_REF
+ #ifdef HAVE_NETCART
      dev->netcart.r4300 = &dev->r4300;
      poweron_netcart_dev(&dev->netcart);
 diff --git a/mupen64plus-core/src/device/device.h b/mupen64plus-core/src/device/device.h
-index 741f9ee..84fbc39 100644
+index 2e6e6cd..2bcf858 100644
 --- a/mupen64plus-core/src/device/device.h
 +++ b/mupen64plus-core/src/device/device.h
 @@ -27,6 +27,9 @@
@@ -64,14 +64,14 @@ index 741f9ee..84fbc39 100644
 +#ifdef HAVE_OPX
 +#include "cart/opx_m64p.h"
 +#endif
- #ifdef HAVE_NETCART_REF
+ #ifdef HAVE_NETCART
  #include "cart/netcart_dev.h"
  #endif
 diff --git a/mupen64plus-core/src/device/r4300/interrupt.c b/mupen64plus-core/src/device/r4300/interrupt.c
-index 9c81a18..437ee53 100644
+index 980c9ef..bf2b577 100644
 --- a/mupen64plus-core/src/device/r4300/interrupt.c
 +++ b/mupen64plus-core/src/device/r4300/interrupt.c
-@@ -445,6 +445,9 @@ void nmi_int_handler(void* opaque)
+@@ -452,6 +452,9 @@ void nmi_int_handler(void* opaque)
      pif_bootrom_hle_execute(r4300);
      // clear all interrupts, reset interrupt counters back to 0
      cp0_regs[CP0_COUNT_REG] = 0;

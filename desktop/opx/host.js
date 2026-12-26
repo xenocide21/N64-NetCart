@@ -85,6 +85,7 @@ class OpxHost {
     v.setUint16(14, mask, true);
     v.setUint8(16, mask ? 8 : 0);
     v.setUint16(18, (p.motors ? FB.MOTORS : 0) | (p.triggerMotors ? FB.TRIGGERS : 0), true);
+    v.setUint8(24, 1);                          // every gamepad is also the N64 controller in port 1
     const text = (sim ? "SIMULATED " : "") + name;
     for (let k = 0; k < Math.min(31, text.length); k++) v.setUint8(64 + k, text.charCodeAt(k));
     this.M._opx_connect(i, this.at);

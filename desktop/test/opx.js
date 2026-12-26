@@ -88,6 +88,6 @@ const pad = (id, more = {}) => ({ index: 0, id, standard: true, axes: [0, 0, 0, 
   run(1, []); const slotsLeft = opx.slots.filter(Boolean).length;
   const ok = passed === (process.env.WITH_NETCART ? 27 : 24) && failed === 0 && Math.abs(rumble - 0.5) < 0.001 && slotsLeft === 0;
   console.log(ok ? "OK" : "FAILED");
-  M._or_unload();                 // ares can crash when the program ends with a game still loaded
+  if (M._or_unload) M._or_unload();                 // ares can crash when the program ends with a game still loaded
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });

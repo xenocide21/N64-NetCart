@@ -144,13 +144,21 @@ The same bus side also exists for ares, as a device on its cartridge bus
 (`desktop/native/netcart_dev.hpp`). Consoles on either core play together.
 
 To build it yourself, apply `reference-emulator/netcart-reference-core.patch`
-to Orion's mupen64plus-libretro-nx tree (8623e490a8 with Orion's patch of
-build 2026.12.22-5 applied) and add `HAVE_NETCART_REF=1` to the usual make
-line. `reference-emulator/dist` is built that way, then with Orion's
+to Orion's mupen64plus-libretro-nx tree, which Orion publishes on its
+[source page](https://orion.frjoga.com/source) together with its frontend and
+build scripts (used here: 8623e490a8 with Orion's changes up to build
+2026.12.26-1). That tree already contains `netcart_dev.c`; the patch makes the
+device present in every game, as this repository's tests and NetCart Desktop
+expect, and leaves out Orion's RSP recompiler, which skips the polling fix below.
+Then apply `opx-core.patch`, copy `src/opx_m64p.[ch]`,
+`desktop/native/opx_dev.[ch]` and `opx_protocol.h` into
+`mupen64plus-core/src/device/cart/`, and add `HAVE_OPX=1` to the usual make
+line: that is the virtual OPX, which stays out of sight until it is plugged in.
+`reference-emulator/dist` is built that way, then with Orion's
 `build-n64-simd.sh` (WebAssembly SIMD for the RSP and Angrylion) and linked as
 in Orion's BUILD-NOTES, with `specialHTMLTargets` added to
-`EXPORTED_RUNTIME_METHODS` (NetCart Desktop names its WebGL canvas with it). Without that flag the core is
-unchanged, apart from one speed fix the patch also carries: in libdragon
+`EXPORTED_RUNTIME_METHODS` (NetCart Desktop names its WebGL canvas with it). The patch also carries a
+speed fix: in libdragon
 games the RSP ends its time slice when it is polling a status register (the
 same register and value 16 times in a row, a few instructions apart). Orion
 gave a still-running RSP slices of up to 200,000 instructions, about 75
@@ -164,23 +172,19 @@ NetCart Desktop uses for homebrew when its ares core cannot run or is not
 chosen. On a Ryzen 9 6900HX, headless, it ran NCO
 at 83-89 fps against 60 for the single-threaded core. It computes exactly
 what the single-threaded core does: the same RAM and picture, frame for
-frame. To build it, start from Orion's core tree (its patch already applied)
-of build 2026.12.22-5 and Emscripten 3.1.52, then:
+frame. To build it, start from Orion's core tree, as above, and Emscripten
+3.1.52, then:
 
-1. Apply `netcart-reference-core.patch`, then `netcart-threaded-core.patch`.
-   The second patch adds a libco on POSIX threads, so the core needs no
+1. Apply `netcart-reference-core.patch`, `opx-core.patch` with its files, and
+   `netcart-threaded-core.patch`. The last one adds a libco on POSIX threads, so the core needs no
    Asyncify. It also lets Angrylion's workers draw RDP batches while the CPU
    and RSP go on (option `mupen64plus-angrylion-async`, default on), and
    turns off SIMDe's NEON for xxHash. It also takes out Orion's
    `ORION_ONE_WORKER`, which assumes Angrylion draws on one worker only.
 2. Build with `emmake make platform=emscripten GLES3=1 LLE=1 HAVE_THR_AL=1
-   HAVE_NETCART_REF=1 CPUOPTS="-O3 -pthread -msimd128 -DXXH_VECTOR=0" -j8`.
+   HAVE_OPX=1 CPUOPTS="-O3 -pthread -msimd128 -DXXH_VECTOR=0" -j8`.
 3. Build `mupen64plus-rsp-cxd4/rsp.c` again with `-DARCH_MIN_SSE2 -msse2`
    added: Emscripten turns its SSE2 vector code into WebAssembly SIMD.
-   For the virtual OPX as well, apply `opx-core.patch` after the first patch,
-   copy `src/opx_m64p.[ch]` and `desktop/native/opx_dev.[ch]` and
-   `opx_protocol.h` into `mupen64plus-core/src/device/cart/`, and add
-   `HAVE_OPX=1` in step 2. The builds in `dist` and `dist-mt` do not have it yet.
 4. Archive the objects as in Orion's BUILD-NOTES, then run
    `reference-emulator/link-threaded.sh` from Orion's `retro-src` folder.
 

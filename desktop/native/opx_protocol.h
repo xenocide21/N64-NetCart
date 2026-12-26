@@ -233,7 +233,8 @@ typedef struct {
     uint16_t feedback;
     uint16_t steer_range;
     uint16_t interval;          /* 0.1 ms */
-    uint8_t  reserved0[40];
+    uint8_t  port;              /* N64 controller port it also plays as, 0 if none */
+    uint8_t  reserved0[39];
     char     name[32];
     uint8_t  reserved1[30];
     uint16_t connection_end;

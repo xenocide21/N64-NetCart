@@ -195,9 +195,11 @@ game that does not look for it cannot notice it.
 
 An [original Xbox controller](#original-xbox-controllers) sends its real button
 pressure. The DualShock 3's, wheels' force feedback, keyboards and mice are not
-supported yet. It works on the ares core. The Mupen64Plus core has the code
-(`reference-emulator/opx-core.patch`), but the builds in `reference-emulator/dist*`
-do not contain it yet.
+supported yet. It works on every core.
+
+Games that do not use OPX are not affected: the gamepads are the N64 controller
+in port 1 for them, as without OPX. Real hardware will do the same through a lead
+to the controller socket (section 12 of the protocol).
 
 `opx/host.js` is the PC's side. The device is `native/opx_dev.c`; it,
 `opx_dev.h` and `opx_protocol.h` are copies from the Orion-Peripheral-Expansion
@@ -206,7 +208,8 @@ project: change them there. Tests, with that project's test ROM (`tests/rom`):
 | Test | What it does |
 | --- | --- |
 | `node test/opx.js native/dist/netcart-ares.node opx-test.z64` | The ROM checks the protocol from the N64's side; a trigger goes in and comes back as rumble. `WITH_NETCART=1` plugs in a NetCart too |
-| `xvfb-run -a node test/app-opx.js opx-test.z64` | The same in the app, with a pretend gamepad; pausing stops the motors . Before giving out a build, run it on the packed app too, with `APP_EXE=dist/linux-unpacked/netcart-desktop`: files are found differently there |
+| `xvfb-run -a node test/app-opx-plain.js <rom> [out] [core]` | A game without OPX support still gets the gamepad as a normal controller. Compare the two pictures |
+| `xvfb-run -a node test/app-opx.js opx-test.z64` | The same in the app, with a pretend gamepad; pausing stops the motors. Before giving out a build, run it on the packed app too, with `APP_EXE=dist/linux-unpacked/netcart-desktop`: files are found differently there |
 
 ## Building
 

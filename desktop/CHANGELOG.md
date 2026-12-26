@@ -4,14 +4,17 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.4.0-test.2 (not released)
+## 0.4.0-test.3 (not released)
 
 - **A virtual OPX** (Orion Peripheral Expansion, protocol 0.1) in the
-  expansion port, on the ares core. The launcher's **OPX** choice plugs it in;
+  expansion port, on all cores. The launcher's **OPX** choice plugs it in;
   off by default. Homebrew that supports it gets each gamepad in full: both
   sticks, analog triggers, all buttons, and rumble. Buttons
   have pressure with an original Xbox controller; **With simulated pressure**
-  stands in for it with any other.
+  stands in for it with any other. Games without OPX support get a normal N64
+  controller, as always.
+- The Mupen64Plus cores are rebuilt on Orion 2026.12.26-1, with its fix for
+  libdragon games that froze when they were reset.
 - **A Controls menu.** Click an N64 button and press the key or gamepad button
   you want for it, or let **Set all** ask for each in turn. Every gamepad model
   keeps its own layout. Key changes made in `settings.json` still count.
