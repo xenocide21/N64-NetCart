@@ -1,6 +1,7 @@
 // The Controls menu and the controller test page in the real app, with pretend
 // gamepads and a pretend original Xbox controller on USB.
 //   xvfb-run -a node test/app-controls.js [out dir]
+// APP_EXE=<packaged program> tests a finished build instead of the source.
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
@@ -37,8 +38,8 @@ function pretend() {
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-controls-")), file = path.join(dir, "settings.json");
   fs.writeFileSync(file, JSON.stringify({ keys: { KeyZ: "A" } }));       // a mapping from an older version
-  const app = await electron.launch({ executablePath: require(path.join(APP, "node_modules", "electron")),
-    args: [APP, "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
+  const app = await electron.launch({ executablePath: process.env.APP_EXE || require(path.join(APP, "node_modules", "electron")),
+    args: [...(process.env.APP_EXE ? [] : [APP]), "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow();
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));

@@ -2,6 +2,7 @@
 // ROM in the console. The gamepad must reach the game, and the game's rumble
 // must reach the gamepad and stop when the game is paused.
 //   xvfb-run -a node test/app-opx.js <opx-test.z64> [out dir] [on|simulate] [core]
+// APP_EXE=<packaged program> tests a finished build instead of the source.
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -14,8 +15,8 @@ fs.mkdirSync(OUT, { recursive: true });
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-opx-"));
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, mode: "offline", opx, core }));
-  const app = await electron.launch({ executablePath: require(path.join(APP, "node_modules", "electron")),
-    args: [APP, "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
+  const app = await electron.launch({ executablePath: process.env.APP_EXE || require(path.join(APP, "node_modules", "electron")),
+    args: [...(process.env.APP_EXE ? [] : [APP]), "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow();
   win.on("console", (m) => { if (/emulator:|opx:|rror/.test(m.text())) console.log("  " + m.text()); });
   win.on("pageerror", (e) => console.log(`page error: ${e.message}`));

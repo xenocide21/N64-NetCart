@@ -206,7 +206,7 @@ project: change them there. Tests, with that project's test ROM (`tests/rom`):
 | Test | What it does |
 | --- | --- |
 | `node test/opx.js native/dist/netcart-ares.node opx-test.z64` | The ROM checks the protocol from the N64's side; a trigger goes in and comes back as rumble. `WITH_NETCART=1` plugs in a NetCart too |
-| `xvfb-run -a node test/app-opx.js opx-test.z64` | The same in the app, with a pretend gamepad; pausing stops the motors |
+| `xvfb-run -a node test/app-opx.js opx-test.z64` | The same in the app, with a pretend gamepad; pausing stops the motors . Before giving out a build, run it on the packed app too, with `APP_EXE=dist/linux-unpacked/netcart-desktop`: files are found differently there |
 
 ## Building
 

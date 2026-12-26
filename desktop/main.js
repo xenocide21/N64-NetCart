@@ -138,7 +138,7 @@ ipcMain.handle("app:paths", () => {
   return { core: path.join(base, "vendor", "core", "n64.js"),
            coreFast: path.join(base, "vendor", "core-mt", "n64.js"),
            native: path.join(base, "vendor", "native", "netcart-ares.node"),
-           opx: path.join(base, "opx", "host.js"),
+           opx: path.join(__dirname, "opx", "host.js"),
            netcart: path.join(__dirname, "vendor", "emu", "netcart-esp32.js"),
            net: path.join(__dirname, "net"),
            saves: path.join(app.getPath("userData"), "saves"),

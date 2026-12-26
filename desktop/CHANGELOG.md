@@ -4,7 +4,7 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.4.0-test.1 (not released)
+## 0.4.0-test.2 (not released)
 
 - **A virtual OPX** (Orion Peripheral Expansion, protocol 0.1) in the
   expansion port, on the ares core. The launcher's **OPX** choice plugs it in;
