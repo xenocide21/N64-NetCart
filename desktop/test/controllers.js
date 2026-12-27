@@ -29,7 +29,8 @@ const SERIES_BLE = ["HID\\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02045E_
   assert.deepStrictEqual(say("My Pad (STANDARD GAMEPAD Vendor: 1234 Product: 5678)"), ["My Pad", 0, 0, true]);
   assert.deepStrictEqual(say(XINPUT), ["Xbox controller", 0, 1, true]);
 
-  const ask = async (taken, ...ids) => { const d = await lookup(XINPUT, taken, async () => list(...OTHERS, ...ids)); return [d.name, d.model]; };
+  const panel = {};
+  const ask = async (taken, ...ids) => { const d = await lookup(XINPUT, taken, { devices: async () => list(...OTHERS, ...ids), panel: async (p) => panel[p] || "" }); return [d.name, d.model]; };
   assert.deepStrictEqual(await ask([], ...PAD_360), ["Xbox 360 controller", M.XBOX_360]);
   assert.deepStrictEqual(await ask([], ...ROCK_CANDY), ["PDP Xbox 360 Rock Candy", M.XBOX_360]);
   assert.deepStrictEqual(await ask([], ...SERIES), ["Xbox Series X/S controller", M.XBOX_SERIES]);
@@ -44,6 +45,18 @@ const SERIES_BLE = ["HID\\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02045E_
   assert.deepStrictEqual(await ask([]), ["Xbox controller", 0]);
   assert.deepStrictEqual(await ask([], "HID\\VID_045E&PID_02FF&IG_00\\8&1&0&0000", "USB\\VID_9999&PID_0001\\1"), ["Xbox controller", 0]);
   assert.deepStrictEqual(await ask([], "HID\\VID_9999&PID_0002&IG_00\\8&1&0&0000"), ["Xbox 360 controller", M.XBOX_360]);
+
+  // two Rock Candys as a real PC lists them: different numbers, one name in Windows' panel
+  const TWO = ["USB\\VID_24C6&PID_FAFE&IG_04\\8&BE268A6&1&04", "HID\\VID_0E6F&PID_011F&IG_00\\A&124B6852&0&0000", "USB\\VID_24C6&PID_FAFE\\06CDD638",
+    "USB\\VID_0E6F&PID_011F&IG_00\\9&EF6384C&0&00", "USB\\VID_0E6F&PID_011F\\0DFC1847", "HID\\VID_24C6&PID_FAFE&IG_04\\9&1505203D&0&0000"];
+  assert.deepStrictEqual(xboxPads(list(...TWO)).sort(), ["0e6f:011f", "24c6:fafe"]);
+  panel["0e6f:011f"] = panel["24c6:fafe"] = "Controller (Rock Candy Gamepad for Xbox 360)";
+  assert.deepStrictEqual(await ask([], ...TWO), ["Rock Candy Gamepad", M.XBOX_360]);
+  assert.deepStrictEqual(await ask(["0e6f:011f"], ...TWO), ["Rock Candy Gamepad", M.XBOX_360]);
+  panel["045e:028e"] = "Controller (XBOX 360 For Windows)"; panel["9999:0002"] = "Controller (Some New Pad)";
+  assert.deepStrictEqual(await ask([], ...PAD_360), ["Xbox 360 controller", M.XBOX_360]);
+  assert.deepStrictEqual(await ask([], "HID\\VID_9999&PID_0002&IG_00\\8&1&0&0000"), ["Some New Pad", M.XBOX_360]);
+  assert.deepStrictEqual(await ask([], ...PAD_360, ...ROCK_CANDY), ["Xbox 360 controller", M.XBOX_360]);
 
   if (process.platform === "win32") {
     const out = require("child_process").execFileSync("pnputil.exe", ["/enum-devices", "/connected"], { maxBuffer: 16 << 20 }).toString();
