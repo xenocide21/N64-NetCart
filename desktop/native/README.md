@@ -13,7 +13,7 @@ half the CPU time of the WebAssembly cores.
 - Saves keep the layout of the `.srm` files the app already writes.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
   `scripts/vendor.js` packs it when it is there. GitHub does this
-  for Windows and Linux.
+  for Windows, Linux and Intel Macs.
 
 The launcher's Emulator core setting picks it; Automatic uses it for homebrew
 (libdragon). Without the file, without Vulkan,
@@ -25,3 +25,9 @@ On Linux the addon brings its own C++ library and needs only glibc 2.35 or
 newer (`glibc.c` says how), so one build runs on Ubuntu 22.04, Debian 12,
 SteamOS and later ones. `NETCART_SOFTWARE_VULKAN=1` accepts a software Vulkan
 driver, for tests on machines without a graphics card.
+
+On a Mac it draws through MoltenVK, whose library lies next to the addon. A
+graphics device that does not get along with it can end the whole process
+(GitHub's virtual Macs do), so the app first tries the engine in a process of
+its own (`try.js`) and plays on Mupen64Plus if that fails. A yes is remembered
+until the app or macOS changes.
