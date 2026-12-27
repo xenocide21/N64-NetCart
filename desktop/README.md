@@ -178,7 +178,7 @@ core on a 4-core cloud Xeon). No BIOS is needed for any game.
 `test/app-1p.js` plays one ROM in the app and reports the renderer and fps
 (`TEST_SWIFTSHADER=1` gives it software WebGL on a machine with no GPU).
 
-## OPX (test)
+## OPX
 
 The launcher's **OPX in the expansion port** choice plugs in a virtual
 Orion Peripheral Expansion, an add-on in
