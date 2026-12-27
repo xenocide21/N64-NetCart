@@ -96,7 +96,8 @@ async function start(m) {
   const rom = new Uint8Array(m.rom);
   log(`renderer: canvas ${!!m.glCanvas}, libdragon ROM ${isLibdragon(rom)}, WebGL 2 ${webgl2()}`);
   const ares = m.core === "ares" || (m.core !== "mupen" && isLibdragon(rom));
-  if (ares && !m.compat) M = await bootAres(paths, rom);
+  if (ares && !m.aresWorks) log("emulator: native engine does not work here");
+  if (ares && !m.compat && m.aresWorks) M = await bootAres(paths, rom);
   if (!M && m.core === "ares" && !m.compat) {
     note = paths.native && fs.existsSync(paths.native) ? "ares could not start on this PC (it needs Vulkan)." : "This version comes without ares.";
     note += " Playing on Mupen64Plus.";

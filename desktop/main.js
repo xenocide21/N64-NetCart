@@ -4,7 +4,7 @@
 "use strict";
 const { lookup } = require("./opx/controllers");
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require("electron");
-const fs = require("fs"), path = require("path"), os = require("os");
+const fs = require("fs"), path = require("path"), os = require("os"), { execFile } = require("child_process");
 
 // The threaded emulator core shares its memory between threads, which needs
 // SharedArrayBuffer; pages from file:// are not cross-origin isolated, so
@@ -148,6 +148,22 @@ ipcMain.handle("app:paths", () => {
            net: path.join(__dirname, "net"),
            saves: path.join(app.getPath("userData"), "saves"),
            version: app.getVersion() };
+});
+// Macs: does the native engine get along with this one's graphics? A trial in
+// another process (native/try.js) says. Answers true or false, or what a yes
+// holds for (the window keeps that: known), so it is asked once per version.
+let aresTrial = null;
+ipcMain.handle("engine:works", (e, native, rom, known) => {
+  if (process.platform !== "darwin" || !fs.existsSync(native)) return true;
+  const key = `${app.getVersion()} ${os.release()}`;
+  if (known === key) return true;
+  aresTrial = aresTrial || new Promise((done) => {
+    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, timeout: 30000 }, (err, out, text) => {
+      if (err) console.log(`the native engine does not work here: ${err.signal || err.code} ${text}`);
+      done(err ? false : key);
+    });
+  });
+  return aresTrial;
 });
 ipcMain.handle("rom:choose", async () => {
   const r = await dialog.showOpenDialog(win, {
