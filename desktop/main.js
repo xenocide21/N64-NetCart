@@ -121,7 +121,11 @@ function createWindow() {
       backgroundThrottling: false,     // keep the game (and the netplay link) running when unfocused
     },
   });
-  Menu.setApplicationMenu(null);
+  // a Mac app without a menu has no Cmd+Q, and no copy and paste in text boxes
+  Menu.setApplicationMenu(process.platform !== "darwin" ? null : Menu.buildFromTemplate([
+    { role: "appMenu" }, { role: "editMenu" },
+    { label: "Window", submenu: [{ role: "minimize" }, { role: "togglefullscreen" }, { role: "close" }] },
+  ]));
   // The window reads original Xbox controllers over USB (renderer/xid.js). It
   // only ever loads the app's own pages.
   win.webContents.session.setDevicePermissionHandler((d) => d.deviceType === "usb" && d.origin.startsWith("file:"));

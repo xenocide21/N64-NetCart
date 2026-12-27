@@ -88,6 +88,7 @@ class PadTest {
   verdict(gp) {
     const el = this.$("#pad-test-verdict"), blocked = this.$("#pad-test-blocked");
     blocked.hidden = !this.xid.blocked;
+    if (this.xid.blocked && /^Mac/.test(navigator.platform)) blocked.textContent = `An Xbox controller is plugged in, but it could not be opened (${this.xid.blocked}). Another program or a controller driver may be holding it.`;
     let text = "", cls = "";
     if (gp) {
       const seen = this.seen.get(gp.id) || [], names = FACE.map((i) => this.names.sourceName(gp, `b${i}`));

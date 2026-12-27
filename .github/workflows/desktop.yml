@@ -110,3 +110,71 @@ jobs:
             desktop/dist/*.AppImage
             desktop/dist/*.tar.gz
           if-no-files-found: error
+
+  mac:
+    # GitHub's last kind of Intel Mac (macOS 15; until autumn 2027)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          for t in cmake ninja gsed; do command -v $t || brew install "$([ $t = gsed ] && echo gnu-sed || echo $t)"; done
+          bash desktop/native/build.sh "$RUNNER_TEMP/engine"
+      - name: It is for Intel and macOS 12 or older
+        run: |
+          for f in desktop/native/dist/netcart-ares.node desktop/native/dist/libMoltenVK.dylib; do
+            file "$f"; otool -L "$f"; vtool -show-build "$f"
+            [ "$(lipo -archs "$f")" = x86_64 ]
+            vtool -show-build "$f" | awk '/minos/ { if ($2 + 0 > 12) exit 1 }'
+          done
+      - name: The native engine loads
+        run: |
+          system_profiler SPDisplaysDataType
+          node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build the disk image and zip
+        working-directory: desktop
+        run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetCart-Desktop-Mac-Intel
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*-mac-intel.zip
+          if-no-files-found: error
+      - name: The app is signed as a whole, and asks for macOS 12
+        run: |
+          APP="desktop/dist/mac/NetCart Desktop.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -i "version\|LocalNetwork"
+          [ "$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")" = 12.0 ]
+          vtool -show-build "$APP/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+      - name: The packaged app starts and plays
+        working-directory: desktop
+        run: |
+          npm install --no-save --no-audit --no-fund playwright
+          export APP_EXE="$PWD/dist/mac/NetCart Desktop.app/Contents/MacOS/NetCart Desktop"
+          node test/app-controls.js test-shots
+          for core in ares mupen; do node test/app-starts.js ../tools/naval_net.z64 test-shots $core; done
+      - name: Every released game still plays online (Mupen64Plus)
+        working-directory: desktop
+        run: node test/games.js ../reference-emulator/dist/n64.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-pictures
+          path: desktop/test-shots

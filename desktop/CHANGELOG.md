@@ -4,6 +4,14 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.5.1 (test versions)
+
+- **For Macs with an Intel processor**, macOS 12 Monterey or newer. A Mac with
+  an Apple processor runs it through Rosetta. The ares core draws through
+  MoltenVK, which comes with it.
+- On a Mac, wired Xbox 360 pads are read directly over USB, because macOS has no
+  driver for them. Tried with a simulated pad only.
+
 ## 0.5.0 (2026-12-26)
 
 - **Controllers are recognized by model**: Xbox, Xbox 360, One, One S/X, Series,

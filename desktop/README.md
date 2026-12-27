@@ -1,6 +1,6 @@
 # NetCart Desktop
 
-A desktop N64 emulator with NetCart online play, for Windows and Linux. It has
+A desktop N64 emulator with NetCart online play, for Windows, Linux and Intel Macs. It has
 two emulator cores: ares as native code, and the reference emulator's
 Mupen64Plus (`reference-emulator/`). Both run with the same NetCart network
 model (`emu/netcart-esp32.js`), and the app carries NetCart traffic between
@@ -18,6 +18,7 @@ Download the newest version from the
 | `NetCart-Desktop-<version>-win.zip` | Windows, unzip and run `NetCart Desktop.exe` |
 | `NetCart-Desktop-<version>-linux-x86_64.AppImage` | Linux, `chmod +x` it and run it |
 | `NetCart-Desktop-<version>-linux-x64.tar.gz` | Linux, unpack and run `netcart-desktop` |
+| `NetCart-Desktop-<version>-mac-intel.dmg` | Mac, macOS 12 or newer: open it and drag the app to Applications |
 
 All are for 64-bit PCs (x86-64). For full speed in homebrew, have a graphics
 card with a current driver (Vulkan); on Linux the ares core also needs glibc
@@ -26,6 +27,12 @@ on the slower core.
 
 - **Windows** warns about the app because it is not code-signed: More info,
   then Run anyway.
+- **macOS** does not open the app the first time, because it is not signed with
+  an Apple developer account. Up to macOS 14: right-click the app, Open, then
+  Open again. From macOS 15: try to open it once, then System Settings, Privacy &
+  Security, Open Anyway. The Mac version is made for Intel processors; a Mac with
+  an Apple processor needs Rosetta, which macOS offers to install. Settings and
+  saves are in `~/Library/Application Support/NetCart Desktop`.
 - **Ubuntu 24.04 and later** block Chromium's sandbox for programs from
   outside the package manager. If the app closes at once, start it with
   `--no-sandbox`.
@@ -149,6 +156,12 @@ white. They need an adapter from the Xbox plug to USB. On Windows:
 
 This follows the report layout in Linux' driver and Xb2XInput's instructions. It
 has been tested with a simulated controller only, not with a real one yet.
+
+### Xbox 360 controllers on a Mac
+
+macOS has no driver for wired Xbox 360 pads. Chromium, which the app is built on,
+reads Microsoft's own; NetCart Desktop reads those of other brands directly over
+USB. Tested with a simulated pad only. Wireless 360 pads do not work on a Mac.
 
 Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
 `settings.json`, within a second of the game writing them. A save is named
