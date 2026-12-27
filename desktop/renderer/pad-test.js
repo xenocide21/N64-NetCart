@@ -18,7 +18,7 @@ class PadTest {
       const gp = this.current();
       if (gp && gp.vibrationActuator) gp.vibrationActuator.playEffect("dual-rumble", { duration: 600, strongMagnitude: 0.8, weakMagnitude: 0.5 }).catch(() => {});
     });
-    this.$("#pad-test-again").addEventListener("click", () => { this.seen.clear(); this.xid.look(true); this.build(); });
+    this.$("#pad-test-again").addEventListener("click", () => { this.seen.clear(); this.xid.look(true); NetCartInput.Input.models.forget(); this.build(); });
   }
   get isOpen() { return !this.root.hidden; }
   open() { this.root.hidden = false; this.seen.clear(); this.xid.look(true); this.pad = null; this.build(); this.watch(); }
@@ -36,6 +36,9 @@ class PadTest {
     list.textContent = "";
     this.$("#pad-test-body").hidden = !gp;
     this.$("#pad-test-name").textContent = gp ? this.names.padName(gp) : "No controller yet. Press a button on it.";
+    const info = gp && this.names.info(gp), hex = (n) => n.toString(16).padStart(4, "0");
+    this.$("#pad-test-kind").textContent = !info ? "" : [info.kind && info.kind !== info.name ? `works as ${info.kind}` : "",
+      info.vendor ? `${hex(info.vendor)}:${hex(info.product)}` : "", info.kind ? "" : "exact model unknown"].filter(Boolean).join(", ");
     this.$("#pad-test-rumble").disabled = !(gp && gp.vibrationActuator);
     if (!gp) return;
     gp.buttons.forEach((b, i) => {

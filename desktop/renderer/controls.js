@@ -16,6 +16,7 @@ const ACTION_NAMES = Object.fromEntries(ACTIONS);
 const PAD_NAMES = {
   xbox: ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Left stick press", "Right stick press", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Guide", "Share"],
   sony: ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "PS", "Touchpad"],
+  nintendo: ["B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Minus", "Plus", "Left stick press", "Right stick press", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Home", "Capture"],
 };
 const STICK_NAMES = ["Left stick left", "Left stick right", "Left stick up", "Left stick down", "Right stick left", "Right stick right", "Right stick up", "Right stick down"];
 const KEY_NAMES = { ArrowUp: "Up arrow", ArrowDown: "Down arrow", ArrowLeft: "Left arrow", ArrowRight: "Right arrow",
@@ -24,10 +25,12 @@ const KEY_NAMES = { ArrowUp: "Up arrow", ArrowDown: "Down arrow", ArrowLeft: "Le
 
 // What a gamepad and its parts are called; also used by the test page.
 const PadNames = {
-  padName(gp) { return gp.id.replace(/\s*\([^()]*(?:STANDARD GAMEPAD|Vendor:)[^()]*\)\s*$/i, "") || "Gamepad"; },
+  // what controllers.js says; null until it has answered
+  info(gp) { const m = NetCartInput.Input.models; return (gp && m && m.get(gp)) || null; },
+  padName(gp) { const i = this.info(gp); return i ? i.name : gp.id.replace(/\s*\([^()]*(?:STANDARD GAMEPAD|Vendor:)[^()]*\)\s*$/i, "") || "Gamepad"; },
   sourceName(gp, source) {
     const standard = !gp || gp.mapping === "standard";
-    const names = [...(gp && /054c|sony|playstation|dualshock|dualsense/i.test(gp.id) ? PAD_NAMES.sony : PAD_NAMES.xbox)];
+    const names = [...([PAD_NAMES.xbox, PAD_NAMES.xbox, PAD_NAMES.sony, PAD_NAMES.nintendo][(this.info(gp) || {}).family || 0])];
     if (gp && gp.pressure) { names[4] = "White"; names[5] = "Black"; }        // an original Xbox controller, from xid.js
     const m = /^([bah])(\d+)(.*)$/.exec(source), n = +m[2];
     if (m[1] === "b") return (standard && names[n]) || `Button ${n + 1}`;

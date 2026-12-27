@@ -75,7 +75,7 @@ function pretend() {
   // ---- a standard gamepad: defaults as before, one button, then all in turn
   await win.evaluate(() => window.addPad("Xbox 360 Controller (XInput STANDARD GAMEPAD)", "standard", [0, 0, 0, 0]));
   await tap(0, 0);
-  assert.strictEqual(await win.textContent("#pad-name"), "Xbox 360 Controller"); assert.deepStrictEqual(await chips("R", "pad"), ["RB", "RT"]);
+  assert.strictEqual(await win.textContent("#pad-name"), "Xbox controller"); assert.deepStrictEqual(await chips("R", "pad"), ["RB", "RT"]);
   await win.evaluate(() => { window.press(0, 0, 1); window.press(0, 7, 1); window.pads[0].axes = [1, 0, 0, -1]; });
   assert.deepStrictEqual(await read(), [1 | 1 << 13 | 1 << 9, 32767, 0]);
   await win.evaluate(() => { window.press(0, 0, 0); window.press(0, 7, 0); window.pads[0].axes = [0, 0, 0, 0]; });
@@ -131,7 +131,8 @@ function pretend() {
   //           size  bits  A   B  X  Y  Blk Wht LT  RT  LX       LY         RX    RY
   await win.evaluate(() => window.sendXid([0, 20, 0x11, 0, 90, 0, 0, 0, 200, 0, 0, 40, 0xff, 0x7f, 0, 0x80, 0, 0, 0, 0])); await sleep(100);
   assert.match(await verdict(), /^Yes/);
-  assert.match(await win.textContent("#pad-test-name"), /Original Xbox controller/);
+  assert.match(await win.textContent("#pad-test-name"), /Xbox controller .original./);
+  assert.match(await win.textContent("#pad-test-kind"), /045e:0289/);
   await win.screenshot({ path: path.join(OUT, "pad-test-yes.png") });
   const rows = await win.$$eval(".test-row", (a) => a.map((r) => [r.children[0].textContent, r.children[2].textContent]));
   const value = Object.fromEntries(rows);

@@ -2,6 +2,7 @@
 // settings file and file dialogs. The emulator, the NetCart model and the
 // network all run in a worker inside the window (renderer/emu-worker.js).
 "use strict";
+const { lookup } = require("./opx/controllers");
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os");
 
@@ -160,6 +161,7 @@ ipcMain.handle("rom:read", (e, file) => {
   const b = fs.readFileSync(file);
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 });
+ipcMain.handle("pad:identify", (e, id, taken) => lookup(id, taken));
 ipcMain.handle("window:fullscreen", (e, on) => {
   win.setFullScreen(on === undefined ? !win.isFullScreen() : !!on);
   return win.isFullScreen();

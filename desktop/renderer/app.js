@@ -27,6 +27,7 @@ async function init() {
   input = new NetCartInput.Input(settings.keys, settings.pads);
   const xid = NetCartInput.Input.extra = new NetCartXid.XidPads(navigator.usb);
   controls = new ControlsMenu({ input, save });
+  NetCartInput.Input.models = new NetCartInput.PadModels(host.identifyPad, () => { controls.draw(); padTest.build(); });
   padTest = new PadTest({ input, names: PadNames, xid });
   input.onMenu = () => { if (session && session.started) togglePause(); };
 

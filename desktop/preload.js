@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("host", {
   chooseRomDir: () => ipcRenderer.invoke("rom:chooseDir"),
   listRoms: (dir) => ipcRenderer.invoke("rom:list", dir),
   readRom: (file) => ipcRenderer.invoke("rom:read", file),
+  identifyPad: (id, taken) => ipcRenderer.invoke("pad:identify", id, taken),
   fullscreen: (on) => ipcRenderer.invoke("window:fullscreen", on),
   setTitle: (t) => ipcRenderer.invoke("window:title", t),
 });

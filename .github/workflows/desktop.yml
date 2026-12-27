@@ -47,6 +47,8 @@ jobs:
       - name: The native engine loads
         shell: bash
         run: node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
+      - name: Controllers are recognized, and Windows' device list can be read
+        run: node desktop/test/controllers.js
       - name: Install
         working-directory: desktop
         run: npm ci

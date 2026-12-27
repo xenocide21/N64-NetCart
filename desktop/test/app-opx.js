@@ -51,7 +51,7 @@ fs.mkdirSync(OUT, { recursive: true });
   const resumed = (await last()).strongMagnitude;
   console.log(`resumed: motor ${resumed}`);
   await app.close();
-  const ok = passed === 24 && failed === 0 && Math.abs(strong - 0.5) < 0.01 && paused === "stop" && Math.abs(resumed - 0.5) < 0.01;
+  const ok = passed === 26 && failed === 0 && Math.abs(strong - 0.5) < 0.01 && paused === "stop" && Math.abs(resumed - 0.5) < 0.01;
   console.log(ok ? "OK" : "FAILED");
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -7,7 +7,7 @@
 // WITH_NETCART=1 plugs in a NetCart as well.
 "use strict";
 const fs = require("fs"), path = require("path"), zlib = require("zlib"), assert = require("assert");
-const { OpxHost, identify } = require("../opx/host");
+const { OpxHost } = require("../opx/host");
 const [core, romFile, picture] = process.argv.slice(2);
 
 function png(file, w, h, rgba) {
@@ -44,9 +44,6 @@ const pad = (id, more = {}) => ({ index: 0, id, standard: true, axes: [0, 0, 0, 
   buttons: Array.from({ length: 17 }, () => ({ v: 0, p: false })), ...more });
 
 (async () => {
-  assert.deepStrictEqual(identify("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)"), { name: "Wireless Controller", vendor: 0x54c, product: 0x9cc });
-  assert.deepStrictEqual(identify("Xbox 360 Controller (XInput STANDARD GAMEPAD)"), { name: "Xbox 360 Controller", vendor: 0, product: 0 });
-
   const M = await boot();
   const opx = new OpxHost({ Module: M });
   let now = 0, last = null;
@@ -84,9 +81,14 @@ const pad = (id, more = {}) => ({ index: 0, id, standard: true, axes: [0, 0, 0, 
   real.buttons[0] = { v: 90 / 255, p: true }; real.buttons[5] = { v: 200 / 255, p: true }; run(2, [real]);
   assert.deepStrictEqual([seen.mask, seen.pressure], [0x3f, [90, 0, 0, 0, 0, 200, 0, 0, 0, 0, 0, 0]]);
 
+  // the model and button labels; Nintendo's triggers are not analog
+  M._opx_connect = (i, at) => { const b = M.HEAPU8.slice(at, at + 128); seen.info = [b[25], b[26] | b[27] << 8, b[12] | b[13] << 8]; return connect(i, at); };
+  run(2, [pad("Pad (STANDARD GAMEPAD Vendor: 057e Product: 2009)")]); assert.deepStrictEqual(seen.info, [3, 0x302, 0xf]);
+  run(2, [pad("Pad (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)")]); assert.deepStrictEqual(seen.info, [2, 0x205, 0x3f]);
+
   // pulling the cable stops the motor
   run(1, []); const slotsLeft = opx.slots.filter(Boolean).length;
-  const ok = passed === (process.env.WITH_NETCART ? 27 : 24) && failed === 0 && Math.abs(rumble - 0.5) < 0.001 && slotsLeft === 0;
+  const ok = passed === (process.env.WITH_NETCART ? 29 : 26) && failed === 0 && Math.abs(rumble - 0.5) < 0.001 && slotsLeft === 0;
   console.log(ok ? "OK" : "FAILED");
   if (M._or_unload) M._or_unload();                 // ares can crash when the program ends with a game still loaded
   process.exit(ok ? 0 : 1);

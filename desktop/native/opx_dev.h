@@ -1,7 +1,7 @@
 /*
  * Virtual OPX: the device as the N64 sees it, for any emulator.
  *
- * It models the bus side of protocol 0.1, one 16-bit transfer at a time, as
+ * It models the bus side of protocol 0.2, one 16-bit transfer at a time, as
  * the console does it: the emulator gives an address, then reads or writes
  * halfwords, and the address goes up by itself. Nothing here knows about an
  * emulator or about real controllers; the host puts devices and reports in and

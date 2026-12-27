@@ -157,7 +157,7 @@ void opx_dev_connect(opx_dev_t* d, int slot, const opx_info_t* info)
     b[16] = info->pressure_bits; b[17] = info->axis_bits;
     put16(b + 18, info->feedback);
     put16(b + 20, info->steer_range); put16(b + 22, info->interval);
-    b[24] = info->port;
+    b[24] = info->port; b[25] = info->family; put16(b + 26, info->model);
     memcpy(b + 64, info->name, 32);
     put16(b + 126, count);
 

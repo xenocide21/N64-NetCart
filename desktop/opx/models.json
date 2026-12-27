@@ -1,0 +1,43 @@
+{
+  "families": { "UNKNOWN": 0, "XBOX": 1, "PLAYSTATION": 2, "NINTENDO": 3 },
+  "models": {
+    "XBOX":             { "number": 257, "name": "Xbox controller (original)", "family": "XBOX", "triggers": true, "pressure": true, "rumble": true },
+    "XBOX_360":         { "number": 258, "name": "Xbox 360 controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "XBOX_ONE":         { "number": 259, "name": "Xbox One controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "XBOX_ONE_S":       { "number": 260, "name": "Xbox One S/X controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "XBOX_SERIES":      { "number": 261, "name": "Xbox Series X/S controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "XBOX_ELITE":       { "number": 262, "name": "Xbox Elite controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "XBOX_ELITE_2":     { "number": 263, "name": "Xbox Elite controller Series 2", "family": "XBOX", "triggers": true, "rumble": true },
+    "XBOX_ADAPTIVE":    { "number": 264, "name": "Xbox Adaptive Controller", "family": "XBOX", "triggers": true },
+
+    "PS2":              { "number": 514, "name": "PlayStation 2 DualShock 2", "family": "PLAYSTATION", "pressure": true, "rumble": true },
+    "PS3":              { "number": 515, "name": "PlayStation 3 controller", "family": "PLAYSTATION", "triggers": true, "pressure": true, "rumble": true },
+    "PS4":              { "number": 516, "name": "PlayStation 4 controller", "family": "PLAYSTATION", "triggers": true, "rumble": true },
+    "PS5":              { "number": 517, "name": "PlayStation 5 DualSense", "family": "PLAYSTATION", "triggers": true, "rumble": true },
+    "PS5_EDGE":         { "number": 518, "name": "PlayStation 5 DualSense Edge", "family": "PLAYSTATION", "triggers": true, "rumble": true },
+    "PS5_ACCESS":       { "number": 519, "name": "PlayStation 5 Access controller", "family": "PLAYSTATION", "triggers": true },
+
+    "SWITCH":           { "number": 769, "name": "Switch controller", "family": "NINTENDO" },
+    "SWITCH_PRO":       { "number": 770, "name": "Switch Pro Controller", "family": "NINTENDO", "rumble": true },
+    "SWITCH_JOYCONS":   { "number": 771, "name": "Joy-Con pair", "family": "NINTENDO", "rumble": true },
+    "SWITCH_JOYCON_L":  { "number": 772, "name": "Joy-Con (left)", "family": "NINTENDO", "rumble": true },
+    "SWITCH_JOYCON_R":  { "number": 773, "name": "Joy-Con (right)", "family": "NINTENDO", "rumble": true },
+    "SWITCH2_PRO":      { "number": 774, "name": "Switch 2 Pro Controller", "family": "NINTENDO", "rumble": true },
+    "SWITCH2":          { "number": 775, "name": "Switch 2 controller", "family": "NINTENDO" },
+    "SWITCH_N64":       { "number": 776, "name": "N64 controller for Switch", "family": "NINTENDO", "rumble": true },
+    "SWITCH_SNES":      { "number": 777, "name": "SNES controller for Switch", "family": "NINTENDO" },
+    "SWITCH_GENESIS":   { "number": 778, "name": "Genesis/Mega Drive controller for Switch", "family": "NINTENDO" },
+    "GAMECUBE":         { "number": 779, "name": "GameCube controller", "family": "NINTENDO", "triggers": true, "rumble": true },
+
+    "STEAM":            { "number": 1025, "name": "Steam Controller (2015)", "family": "XBOX", "triggers": true, "rumble": true },
+    "STEAM_DECK":       { "number": 1026, "name": "Steam Deck", "family": "XBOX", "triggers": true, "rumble": true },
+    "STEAM_2":          { "number": 1027, "name": "Steam Controller (new)", "family": "XBOX", "triggers": true, "rumble": true },
+    "STADIA":           { "number": 1028, "name": "Stadia Controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "LUNA":             { "number": 1029, "name": "Luna Controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "SHIELD":           { "number": 1030, "name": "NVIDIA Shield Controller", "family": "XBOX", "triggers": true, "rumble": true },
+    "EIGHTBITDO":       { "number": 1031, "name": "8BitDo controller", "family": "NINTENDO", "triggers": true, "rumble": true },
+    "HORI_STEAM":       { "number": 1032, "name": "HORIPAD for Steam", "family": "XBOX", "triggers": true },
+    "LOGITECH_F":       { "number": 1033, "name": "Logitech F series (switch on D)", "family": "XBOX", "rumble": true },
+    "EIGHTBITDO_PC":    { "number": 1034, "name": "8BitDo controller for PC", "family": "XBOX", "triggers": true, "rumble": true }
+  }
+}

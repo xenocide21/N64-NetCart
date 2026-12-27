@@ -1,5 +1,5 @@
 /*
- * OPX protocol 0.1: the register window as constants and structures.
+ * OPX protocol 0.2: the register window as constants and structures.
  * The text that explains it is docs/protocol/opx-protocol.md; the test
  * tests/check_spec.py keeps the two in step.
  *
@@ -19,7 +19,7 @@
 #define OPX_WINDOW_SIZE         0x00010000u
 
 #define OPX_PROTOCOL_MAJOR      0
-#define OPX_PROTOCOL_MINOR      1
+#define OPX_PROTOCOL_MINOR      2
 
 #define OPX_SLOTS               8
 
@@ -173,6 +173,51 @@
 #define OPX_CONN_BT_LE          2
 #define OPX_CONN_VIRTUAL        3
 
+/* how the buttons are labelled */
+#define OPX_FAMILY_UNKNOWN      0
+#define OPX_FAMILY_XBOX         1
+#define OPX_FAMILY_PLAYSTATION  2
+#define OPX_FAMILY_NINTENDO     3
+
+/* which controller it is, or behaves as. controllers/models.json has the same
+ * list; new models are added at the end of a group. */
+#define OPX_MODEL_UNKNOWN         0
+#define OPX_MODEL_XBOX            0x0101
+#define OPX_MODEL_XBOX_360        0x0102
+#define OPX_MODEL_XBOX_ONE        0x0103
+#define OPX_MODEL_XBOX_ONE_S      0x0104
+#define OPX_MODEL_XBOX_SERIES     0x0105
+#define OPX_MODEL_XBOX_ELITE      0x0106
+#define OPX_MODEL_XBOX_ELITE_2    0x0107
+#define OPX_MODEL_XBOX_ADAPTIVE   0x0108
+#define OPX_MODEL_PS2             0x0202
+#define OPX_MODEL_PS3             0x0203
+#define OPX_MODEL_PS4             0x0204
+#define OPX_MODEL_PS5             0x0205
+#define OPX_MODEL_PS5_EDGE        0x0206
+#define OPX_MODEL_PS5_ACCESS      0x0207
+#define OPX_MODEL_SWITCH          0x0301
+#define OPX_MODEL_SWITCH_PRO      0x0302
+#define OPX_MODEL_SWITCH_JOYCONS  0x0303
+#define OPX_MODEL_SWITCH_JOYCON_L 0x0304
+#define OPX_MODEL_SWITCH_JOYCON_R 0x0305
+#define OPX_MODEL_SWITCH2_PRO     0x0306
+#define OPX_MODEL_SWITCH2         0x0307
+#define OPX_MODEL_SWITCH_N64      0x0308
+#define OPX_MODEL_SWITCH_SNES     0x0309
+#define OPX_MODEL_SWITCH_GENESIS  0x030A
+#define OPX_MODEL_GAMECUBE        0x030B
+#define OPX_MODEL_STEAM           0x0401
+#define OPX_MODEL_STEAM_DECK      0x0402
+#define OPX_MODEL_STEAM_2         0x0403
+#define OPX_MODEL_STADIA          0x0404
+#define OPX_MODEL_LUNA            0x0405
+#define OPX_MODEL_SHIELD          0x0406
+#define OPX_MODEL_EIGHTBITDO      0x0407
+#define OPX_MODEL_HORI_STEAM      0x0408
+#define OPX_MODEL_LOGITECH_F      0x0409
+#define OPX_MODEL_EIGHTBITDO_PC   0x040A
+
 typedef struct {
     uint32_t sequence;
     uint32_t time;
@@ -234,7 +279,9 @@ typedef struct {
     uint16_t steer_range;
     uint16_t interval;          /* 0.1 ms */
     uint8_t  port;              /* N64 controller port it also plays as, 0 if none */
-    uint8_t  reserved0[39];
+    uint8_t  family;            /* OPX_FAMILY_... */
+    uint16_t model;             /* OPX_MODEL_..., 0 if unknown */
+    uint8_t  reserved0[36];
     char     name[32];
     uint8_t  reserved1[30];
     uint16_t connection_end;

@@ -146,15 +146,46 @@ class Input {
   }
 }
 
+// Which controllers these are. The main process knows the list, and can ask
+// Windows (opx/controllers.js); that takes a moment, once for each gamepad.
+class PadModels {
+  constructor(ask, onNew) {
+    this.ask = ask; this.onNew = onNew;
+    this.found = new Map();              // gamepad index -> { id, since, info }
+    this.queue = Promise.resolve();
+    addEventListener("gamepaddisconnected", (e) => this.found.delete(e.gamepad.index));
+  }
+  // null while it is not known yet
+  get(gp) {
+    let f = this.found.get(gp.index);
+    if (!f || f.id !== gp.id) {
+      f = { id: gp.id, since: performance.now(), info: null };
+      this.found.set(gp.index, f);
+      // one after the other: what the first one is helps to name the second
+      this.queue = this.queue.then(async () => {
+        const hex = (n) => n.toString(16).padStart(4, "0");
+        const taken = [...this.found.values()].filter((o) => o.info && o.info.vendor).map((o) => `${hex(o.info.vendor)}:${hex(o.info.product)}`);
+        f.info = await this.ask(f.id, taken);
+        this.onNew();
+      }).catch((e) => console.warn("gamepad not identified", e));
+    }
+    return f.info;
+  }
+  // a game should not see a controller change its name: hold it back until then
+  waiting(gp) { return !this.get(gp) && performance.now() - this.found.get(gp.index).since < 3000; }
+  forget() { this.found.clear(); }
+}
+
 // Every gamepad in full, for the virtual OPX (opx/host.js). atRest: still
 // there, but with nothing pressed (the menu is open).
 function readPads(atRest) {
   const out = [];
   for (const gp of Input.gamepads()) {
+    if (Input.models && Input.models.waiting(gp)) continue;
     const motor = gp.vibrationActuator, effects = (motor && motor.effects) || [];
     out.push({ index: gp.index, id: gp.id, standard: gp.mapping === "standard",
                buttons: gp.buttons.map((b) => (atRest ? { v: 0, p: false } : { v: b.value, p: b.pressed })), axes: gp.axes.map((a) => (atRest ? 0 : a)),
-               pressure: gp.pressure || null, motors: !!motor, triggerMotors: effects.includes("trigger-rumble") });
+               pressure: gp.pressure || null, known: (Input.models && Input.models.get(gp)) || null, motors: !!motor, triggerMotors: effects.includes("trigger-rumble") });
   }
   return out;
 }
@@ -177,4 +208,4 @@ class Rumble {
   stop() { for (const index of [...this.last.keys()]) this.play({ index, large: 0, small: 0, left: 0, right: 0 }); }
 }
 
-window.NetCartInput = { Input, DEFAULT_KEYS, FIXED_KEYS, PRESSED, strength, hatStep, readPads, Rumble };
+window.NetCartInput = { Input, DEFAULT_KEYS, FIXED_KEYS, PRESSED, strength, hatStep, readPads, Rumble, PadModels };

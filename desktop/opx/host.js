@@ -8,6 +8,7 @@
 // which renderer/xid.js reads by itself, do. In the simulation every pad has
 // one, and the device's name says so.
 "use strict";
+const { identify } = require("./controllers");
 
 const SLOTS = 8;
 const TYPE = { GAMEPAD: 1, OTHER: 6 }, LINK_USB = 0, LINK_VIRTUAL = 3;
@@ -24,13 +25,6 @@ const HAT = { 1: 0, 9: 1, 8: 2, 10: 3, 2: 4, 6: 5, 4: 6, 5: 7 };
 
 const s16 = (v) => Math.max(-32767, Math.min(32767, Math.round((v || 0) * 32767)));
 const u16 = (v) => Math.max(0, Math.min(65535, Math.round((v || 0) * 65535)));
-
-// "Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)"
-function identify(id) {
-  const hex = (word) => { const m = new RegExp(`${word}: ([0-9a-f]{4})`, "i").exec(id); return m ? parseInt(m[1], 16) : 0; };
-  return { name: id.replace(/\s*\((?:[^()]*(?:STANDARD GAMEPAD|Vendor:)[^()]*)\)\s*$/i, "").replace(/[^\x20-\x7e]/g, "").trim() || "Gamepad",
-           vendor: hex("Vendor"), product: hex("Product") };
-}
 
 class OpxHost {
   // Module: a core that has the _opx_* calls. simulate: give standard pads
@@ -51,9 +45,10 @@ class OpxHost {
   }
 
   // pads: [{ index, id, standard, buttons: [{ v, p }], axes: [], motors, triggerMotors,
-  //          pressure: the standard buttons whose v is a real pressure, or null }]
+  //          pressure: the standard buttons whose v is a real pressure, or null,
+  //          known: what controllers.js says about it, if it was asked }]
   setPads(pads, now) {
-    const keys = pads.map((p) => `${p.index} ${p.id}`);
+    const keys = pads.map((p) => `${p.index} ${p.id} ${p.known ? p.known.name : ""}`);
     this.slots.forEach((s, i) => {
       if (s && !keys.includes(s.key)) { this.M._opx_disconnect(i); this.slots[i] = null; this.log(`slot ${i + 1}: empty`); }
     });
@@ -69,10 +64,10 @@ class OpxHost {
     });
   }
 
-  analogTriggers(p) { return identify(p.id).vendor !== 0x057e; }        // Nintendo's are on or off
+  known(p) { return p.known || identify(p.id); }
 
   connect(i, p) {
-    const v = this.view(128), { name, vendor, product } = identify(p.id);
+    const v = this.view(128), { name, vendor, product, model, family, triggers } = this.known(p);
     const sim = this.simulate && p.standard && !p.pressure;
     const mask = sim ? PRESSURE_ALL : (p.pressure || []).reduce((m, b) => m | 1 << PRESSURE[STANDARD[b]], 0);
     v.setUint8(0, p.standard ? TYPE.GAMEPAD : TYPE.OTHER);
@@ -81,11 +76,12 @@ class OpxHost {
     let has = 0;
     p.buttons.forEach((b, k) => { const bit = p.standard ? STANDARD[k] : k; if (bit !== undefined && bit < 32) has |= 1 << bit; });
     v.setUint32(8, has >>> 0, true);
-    v.setUint16(12, p.standard ? AXES.STICKS | (this.analogTriggers(p) ? AXES.TRIGGERS : 0) : (1 << Math.min(12, p.axes.length)) - 1, true);
+    v.setUint16(12, p.standard ? AXES.STICKS | (triggers ? AXES.TRIGGERS : 0) : (1 << Math.min(12, p.axes.length)) - 1, true);
     v.setUint16(14, mask, true);
     v.setUint8(16, mask ? 8 : 0);
     v.setUint16(18, (p.motors ? FB.MOTORS : 0) | (p.triggerMotors ? FB.TRIGGERS : 0), true);
     v.setUint8(24, 1);                          // every gamepad is also the N64 controller in port 1
+    v.setUint8(25, family); v.setUint16(26, model, true);
     const text = (sim ? "SIMULATED " : "") + name;
     for (let k = 0; k < Math.min(31, text.length); k++) v.setUint8(64 + k, text.charCodeAt(k));
     this.M._opx_connect(i, this.at);
@@ -100,7 +96,7 @@ class OpxHost {
     if (!p.standard) p.axes.slice(0, 12).forEach((a, k) => v.setInt16(8 + 2 * k, s16(a), true));
     else {
       [p.axes[0], -p.axes[1], p.axes[2], -p.axes[3]].forEach((a, k) => v.setInt16(8 + 2 * k, s16(a), true));   // up is positive
-      if (this.analogTriggers(p)) [6, 7].forEach((b, k) => v.setUint16(16 + 2 * k, u16(p.buttons[b] && p.buttons[b].v), true));
+      if (this.known(p).triggers) [6, 7].forEach((b, k) => v.setUint16(16 + 2 * k, u16(p.buttons[b] && p.buttons[b].v), true));
       const hat = HAT[bits >> 8 & 15];
       v.setUint8(31, hat === undefined ? 8 : hat);
       for (const b of p.pressure || []) v.setUint8(32 + PRESSURE[STANDARD[b]], Math.round(p.buttons[b].v * 255));
@@ -130,4 +126,4 @@ class OpxHost {
   }
 }
 
-module.exports = { OpxHost, identify };
+module.exports = { OpxHost };

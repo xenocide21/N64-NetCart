@@ -4,6 +4,18 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.5.0-test.1 (2026-12-27)
+
+- **Controllers are recognized by model**: Xbox, Xbox 360, One, One S/X, Series,
+  Elite, PlayStation 3, 4 and 5, Switch, Steam, 8BitDo and others, 536 USB
+  numbers in all (`opx/controllers.json`). Controls, the controller test and OPX
+  games use the real name and the button names printed on that controller.
+- **Windows** calls every Xbox-style gamepad "Xbox 360 Controller". The app now
+  asks Windows which one is plugged in. If it cannot tell, it says "Xbox
+  controller" and does not guess.
+- **OPX protocol 0.2**: games learn the model and the button labels.
+- The triggers of Switch-style pads of other brands no longer count as analog.
+
 ## 0.4.0 (2026-12-26)
 
 - **A virtual OPX** (Orion Peripheral Expansion, protocol 0.1) in the

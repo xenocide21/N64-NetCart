@@ -117,6 +117,22 @@ DualSense and Switch pads have none; most of them have pressure in the triggers
 only. The original Xbox controller has them. So does the DualShock 3, but its
 pressure does not reach this app yet.
 
+### Which controller it is
+
+The app knows 536 controllers by their USB vendor and product number: Xbox,
+PlayStation, Switch, Steam, 8BitDo and many of other brands. It then shows their
+real name and button names, and tells games with OPX support which model it is.
+Numbers it does not know keep the name the controller gives itself.
+
+Windows passes every Xbox-style gamepad on as "Xbox 360 Controller", an Xbox One
+pad too. For those the app reads Windows' device list (`pnputil
+/enum-devices /connected`). When several different ones are plugged in at the
+start, that does not tell which is which, and they are called "Xbox controller".
+
+`opx/controllers.json` and `models.json` are copies from the
+Orion-Peripheral-Expansion project; `opx/controllers.js` uses them, and `node
+test/controllers.js` tests it.
+
 ### Original Xbox controllers
 
 NetCart Desktop reads them directly, with the pressure of A, B, X, Y, black and
