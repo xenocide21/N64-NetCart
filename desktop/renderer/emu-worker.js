@@ -17,6 +17,8 @@ let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-
 
 const post = (m, t) => self.postMessage(m, t || []);
 const log = (text) => post({ type: "log", text });
+let coreSaid = "";         // its last words, to say why a ROM was refused
+const said = (t) => { coreSaid = String(t).replace(/^\[core\] /, "").trim(); log("core: " + t); };
 
 // RetroPad bits the core reads with "independent C buttons" on (alt-map)
 const CORE_VARS = {
@@ -41,6 +43,14 @@ const HARDWARE_VARS = {
   "mupen64plus-rdp-plugin": "gliden64",
   "mupen64plus-rsp-plugin": "hle",
 };
+
+// why this cannot be a ROM, or null: every one begins with one of these four bytes in some order
+function notRom(rom) {
+  const magic = (rom[0] << 24 | rom[1] << 16 | rom[2] << 8 | rom[3]) >>> 0;
+  if ([0x80371240, 0x37804012, 0x40123780].includes(magic)) return null;
+  const text = Buffer.from(rom.subarray(0, 512)).toString("latin1"), zip = magic === 0x504b0304 || /^(7z|Rar!)/.test(text);
+  return `This file is not an N64 ROM (${rom.length} bytes). ` + (zip ? "It is an archive: unpack it first." : /^\s*<(!doctype|html)/i.test(text) ? "It is a web page: download the ROM itself." : "Try downloading it again.");
+}
 
 // The core's own test (orion_is_libdragon): "libdragon" in the first 4 MB,
 // in native byte order (.v64 is half-word swapped, .n64 word swapped).
@@ -93,7 +103,9 @@ async function bootAres(paths, rom) {
 async function start(m) {
   const { paths } = m;
   let note = null;
-  const rom = new Uint8Array(m.rom);
+  const rom = new Uint8Array(m.rom), wrong = notRom(rom);
+  log(`game: ${m.romName}, ${rom.length} bytes, begins ${Buffer.from(rom.subarray(0, 4)).toString("hex")}`);
+  if (wrong) throw new Error(wrong);
   log(`renderer: canvas ${!!m.glCanvas}, libdragon ROM ${isLibdragon(rom)}, WebGL 2 ${webgl2()}`);
   const ares = m.core === "ares" || (m.core !== "mupen" && isLibdragon(rom));
   if (ares && !m.aresWorks) log("emulator: native engine does not work here");
@@ -112,7 +124,11 @@ async function start(m) {
     else log("renderer: hardware renderer did not start, drawing in software");
   }
   if (!M) M = await boot(paths, m.compat, rom, SOFTWARE_VARS, null);
-  if (!M) throw new Error("The emulator could not load this ROM.");
+  if (!M && !m.compat) {
+    log("emulator: the ROM was refused, trying the single-threaded core");
+    M = await boot(paths, true, rom, SOFTWARE_VARS, null);
+  }
+  if (!M) throw new Error(`The emulator could not load this ROM (${rom.length} bytes). ${coreSaid ? `The core said: ${coreSaid}. ` : ""}Details are in log.txt, next to the saves folder.`);
   fps = M._or_fps() || 60;
 
   // battery saves (SRAM / EEPROM / flash, whatever the core exposes)
@@ -157,7 +173,7 @@ async function boot(paths, compat, rom, vars, glCanvas, native) {
 async function loadCore(paths, compat) {
   const open = async (file) => {
     const dir = path.dirname(file);
-    const mod = await require(file)({ print: () => {}, printErr: () => {}, locateFile: (f) => path.join(dir, f) });
+    const mod = await require(file)({ print: said, printErr: said, locateFile: (f) => path.join(dir, f) });
     return mod;
   };
   if (paths.coreFast && !compat && process.env.NETCART_CORE !== "compat" && fs.existsSync(paths.coreFast)
@@ -169,7 +185,7 @@ async function loadCore(paths, compat) {
       const dir = path.dirname(paths.coreFast);
       const url = (f) => require("url").pathToFileURL(path.join(dir, f)).href;
       const mod = await require(paths.coreFast)({
-        print: () => {}, printErr: (t) => log("core: " + t),
+        print: said, printErr: said,
         locateFile: (f) => url(f), mainScriptUrlOrBlob: url("n64.js"),
         wasmBinary: fs.readFileSync(path.join(dir, "n64.wasm")),
       });

@@ -11,6 +11,9 @@ The window shows its version at the bottom of the launcher.
   MoltenVK, which comes with it.
 - On a Mac, wired Xbox 360 pads are read directly over USB, because macOS has no
   driver for them. Tried with a simulated pad only.
+- A game that does not load says why, and `log.txt` next to `settings.json` has
+  the details of the last start. If the threaded core refuses a ROM, the
+  single-threaded one tries it.
 
 ## 0.5.0 (2026-12-26)
 

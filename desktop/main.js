@@ -106,6 +106,15 @@ async function listRoms(dir) {
   return { roms, error: null };
 }
 
+// What happened since the app started, for reports: log.txt next to settings.json
+const logLine = (text) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "log.txt"), text + "\n"); } catch (e) {} };
+function startLog() {
+  try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.rmSync(path.join(app.getPath("userData"), "log.txt"), { force: true }); } catch (e) {}
+  logLine(`NetCart Desktop ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.getSystemVersion()} ${process.arch}`);
+  logLine(`${(os.cpus()[0] || {}).model}, ${os.cpus().length} threads, ${Math.round(os.totalmem() / 2 ** 30)} GB memory`);
+  app.getGPUInfo("complete").then((g) => logLine(`graphics: ${JSON.stringify(g.gpuDevice)} ${(g.auxAttributes || {}).glRenderer || ""}`)).catch(() => {});
+}
+
 let win;
 function createWindow() {
   win = new BrowserWindow({
@@ -129,6 +138,8 @@ function createWindow() {
   // The window reads original Xbox controllers over USB (renderer/xid.js). It
   // only ever loads the app's own pages.
   win.webContents.session.setDevicePermissionHandler((d) => d.deviceType === "usb" && d.origin.startsWith("file:"));
+  let lines = 0;
+  win.webContents.on("console-message", (e) => { if (lines++ < 2000) logLine(e.message); });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   if (process.env.NETCART_DEVTOOLS) win.webContents.openDevTools({ mode: "detach" });
@@ -159,7 +170,7 @@ ipcMain.handle("engine:works", (e, native, rom, known) => {
   if (known === key) return true;
   aresTrial = aresTrial || new Promise((done) => {
     execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, timeout: 30000 }, (err, out, text) => {
-      if (err) console.log(`the native engine does not work here: ${err.signal || err.code} ${text}`);
+      if (err) logLine(`the native engine does not work here: ${err.signal || err.code} ${text}`);
       done(err ? false : key);
     });
   });
@@ -207,6 +218,7 @@ app.whenReady().then(() => {
     const s = loadSettings();
     saveSettings({ ...s, rom, romDir: s.romDir || path.dirname(rom) });
   }
+  startLog();
   createWindow();
 });
 app.on("window-all-closed", () => app.quit());
