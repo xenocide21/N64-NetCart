@@ -13,17 +13,17 @@ parts that games and emulators build against are in [SPEC.md](SPEC.md).
 
 **Status:** no hardware has been built yet. Everything here runs today in
 emulation, two games use it, and [NetCart Desktop](desktop/README.md) plays
-them online on Windows and Linux.
+them online on Windows, Linux and Intel Macs.
 
 ![Four consoles in one NetCart lobby](docs/lobby-4-consoles.png)
 
 ## Play it now
 
 Download **NetCart Desktop** from the
-[releases](https://github.com/xenocide21/N64-NetCart/releases) (0.3.1 is the
+[releases](https://github.com/xenocide21/N64-NetCart/releases) (0.5.1 is the
 newest), open a game's ROM and choose **Host online game** or **Join online
-game**. It is an installer or a zip for Windows, and an AppImage or a tar.gz
-for Linux. [desktop/README.md](desktop/README.md) has the controls and how to
+game**. It is an installer or a zip for Windows, an AppImage or a tar.gz
+for Linux, and a disk image for Intel Macs. [desktop/README.md](desktop/README.md) has the controls and how to
 play over the internet.
 
 ## Commercial games and non-NetCart games with NetCart Desktop
@@ -75,7 +75,7 @@ between a game and NetCart:
 | `driver/` | The game-side libdragon driver (`netcart.c`, `netcart.h`, [its changelog](driver/CHANGELOG.md)), and `netcart_tag.py`, which tags a ROM as a NetCart game |
 | `reference-emulator/` | The NetCart bus side (the FPGA's registers, packet slots, lock and DMA) as a device for mupen64plus-libretro-nx: `src/`, a patch, and a ready-built web core in `dist/` |
 | `emu/` | The network side (the ESP32-S3 firmware) in JavaScript (`netcart-esp32.js`), and `air.js`, a simulated Wi-Fi room for tests |
-| `desktop/` | **NetCart Desktop**, the emulator app for Windows and Linux with online play over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
+| `desktop/` | **NetCart Desktop**, the emulator app for Windows, Linux and Intel Macs with online play over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
 | `desktop/native/` | The app's native engine: ares' N64 core with the NetCart on its cartridge bus ([desktop/native/README.md](desktop/native/README.md)) |
 | `tools/` | Tests, `games.json`, the list of released games that have to keep working, and `naval_net.z64`, the Naval Combat Operations test ROM |
 | `docs/` | Screenshots from the tests |

@@ -290,7 +290,7 @@ The **NetCart Desktop release** workflow then plays every released NetCart
 game online on both cores (`test/games.js`), builds the installer and the zip
 on GitHub's Windows machine and publishes them as the release, with the
 changelog section as its notes. A Linux machine adds the AppImage and the
-tar.gz a few minutes later. It stops, publishing nothing, if a game fails, if
+tar.gz a few minutes later, and a Mac the disk image and its zip. It stops, publishing nothing, if a game fails, if
 the tag's version is not the one in `package.json` or if the changelog has no
 section for it. `npm run release-notes 0.4.0` checks the last two.
 

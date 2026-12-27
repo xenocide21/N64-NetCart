@@ -4,15 +4,19 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.5.1 (test versions)
+## 0.5.1 (2026-12-27)
 
 - **Mupen64Plus is faster in homebrew.** Both its cores are rebuilt from Orion's
   newest one (2026.12.26-4): the RSP's programs are translated to WebAssembly,
   and several threads share the drawing. Street Racer 64's benchmark needs about
-  18% less time per frame on a 4-core test machine. NetCart and OPX work as before.
+  18% less time per frame on a 4-core test machine. This helps where the ares
+  core cannot run. NetCart and OPX work as before. Commercial games use a rebuilt
+  core too, and have not been tried on it yet.
 - **For Macs with an Intel processor**, macOS 12 Monterey or newer. A Mac with
-  an Apple processor runs it through Rosetta. The ares core draws through
-  MoltenVK, which comes with it.
+  an Apple processor may run it through Rosetta; that is not tried. The ares core
+  draws through MoltenVK, which comes with it, and has not been tried on a real
+  Mac's graphics yet. A Mac without Metal plays on Mupen64Plus: an old Mac mini
+  (Intel HD 4000) ran Street Racer 64 at about 10 fps on the core of 0.5.0.
 - On a Mac, wired Xbox 360 pads are read directly over USB, because macOS has no
   driver for them. Tried with a simulated pad only.
 - A game that does not load says why, and `log.txt` next to `settings.json` has
