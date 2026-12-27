@@ -24,10 +24,12 @@ function pretend() {
   let answer = null, plugged = false;
   const listeners = {};
   window.sentXid = [];
-  const face = { interfaceNumber: 0, alternates: [{ interfaceClass: 0x58, interfaceSubclass: 0x42 }], alternate: { endpoints: [
+  const mac360 = !!sessionStorage.mac360;       // a Mac with a Rock Candy 360 pad on USB
+  Object.defineProperty(navigator, "platform", { value: mac360 ? "MacIntel" : "Win32" });
+  const face = { interfaceNumber: 0, alternates: [mac360 ? { interfaceClass: 0xff, interfaceSubclass: 0x5d, interfaceProtocol: 1 } : { interfaceClass: 0x58, interfaceSubclass: 0x42 }], alternate: { endpoints: [
     { direction: "in", endpointNumber: 2, packetSize: 32 }, { direction: "out", endpointNumber: 2, packetSize: 32 }] } };
   const config = { interfaces: [face] };
-  const device = { vendorId: 0x045e, productId: 0x0289, productName: "", configurations: [config], configuration: config,
+  const device = { ...(mac360 ? { vendorId: 0x24c6, productId: 0xfafe, productName: "Rock Candy Gamepad for Xbox 360" } : { vendorId: 0x045e, productId: 0x0289, productName: "" }), configurations: [config], configuration: config,
     open: async () => { if (window.usbBusy) throw new Error("Access denied."); }, close: async () => {}, claimInterface: async () => {},
     transferIn: () => new Promise((ok) => { answer = ok; }), transferOut: async (n, d) => { window.sentXid.push([...d]); } };
   Object.defineProperty(navigator, "usb", { value: { getDevices: async () => (plugged ? [device] : []), addEventListener: (t, f) => { listeners[t] = f; } } });
@@ -144,8 +146,22 @@ function pretend() {
   await win.evaluate(() => window.plugXid(false)); await sleep(100);
   assert.strictEqual(await win.evaluate(() => NetCartInput.Input.gamepads().length), 1);
 
+  // ---- a wired Xbox 360 pad on a Mac, which has no driver for it
+  await win.evaluate(() => { sessionStorage.mac360 = 1; }); await win.reload(); await win.waitForFunction(() => document.querySelector("#version").textContent);
+  await win.evaluate(() => window.plugXid(true)); await sleep(500);
+  await win.click("#show-pad-test"); await sleep(100);
+  assert.deepStrictEqual(await win.evaluate(() => window.sentXid[0]), [1, 3, 6]);
+  assert.strictEqual(await win.textContent("#pad-test-name"), "Rock Candy Gamepad");
+  //                                              size  Up+Start  RB+A  LT  RT  LX right   LY up       RX    RY
+  await win.evaluate(() => window.sendXid([0, 20, 0x11, 0x12, 0, 128, 0xff, 0x7f, 0xff, 0x7f, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0])); await sleep(100);
+  const pad = await win.evaluate(() => { const g = NetCartInput.Input.gamepads()[0]; return { on: g.buttons.flatMap((b, i) => (b.pressed ? [i] : [])), rt: Math.round(g.buttons[7].value * 255), axes: g.axes.map((a) => Math.round(a * 100)), pressure: g.pressure }; });
+  assert.deepStrictEqual(pad, { on: [0, 5, 7, 9, 12], rt: 128, axes: [100, -100, 0, 100], pressure: null });
+  await win.screenshot({ path: path.join(OUT, "pad-test-mac360.png") });
+  await win.evaluate(() => { window.sentXid.length = 0; }); await win.click("#pad-test-rumble"); await sleep(100);
+  assert.deepStrictEqual(await win.evaluate(() => window.sentXid[0]), [0, 8, 0, 204, 128, 0, 0, 0]);
+
   assert.deepStrictEqual(errors, []);
   await app.close();
-  console.log("OK: controls menu, test page, original Xbox controller");
+  console.log("OK: controls menu, test page, original Xbox controller, wired 360 pad on a Mac");
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

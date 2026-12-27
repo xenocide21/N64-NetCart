@@ -1,17 +1,3 @@
-diff --git a/Makefile b/Makefile
-index afe4dc6..da426ef 100644
---- a/Makefile
-+++ b/Makefile
-@@ -553,7 +553,8 @@ else ifeq ($(platform), emscripten)
-    CPUFLAGS += -DHAVE_NETCART
-    # Orion: the RSP recompiler to WebAssembly (mupen64plus-rsp-cxd4/orion_jit.c) and a cheaper
-    # RSP time-slice count; results are unchanged
--   CPUFLAGS += -DORION_FAST_RSP -DORION_RSP_JIT
-+   # NetCart: neither. The recompiler goes past the polling check in su.c (SP_CP0_MF), and its
-+   # code can't reach the threaded core's other threads.
-    PLATCFLAGS += \
-       -Dsinc_resampler=glupen_sinc_resampler \
-       -DCC_resampler=glupen_CC_resampler \
 diff --git a/mupen64plus-core/src/device/device.c b/mupen64plus-core/src/device/device.c
 index 95bdf5f..199049b 100644
 --- a/mupen64plus-core/src/device/device.c
@@ -39,15 +25,53 @@ index 95bdf5f..199049b 100644
          struct mem_mapping nc = { NC_BASE, NC_BASE | NC_MASK, M64P_MEM_NOTHING,
                                    { &dev->netcart, read_netcart_dev, write_netcart_dev }, { NULL, NC_MASK, 0 } };
          apply_mem_mapping(&dev->mem, &nc);
+diff --git a/mupen64plus-rsp-cxd4/orion_jit.c b/mupen64plus-rsp-cxd4/orion_jit.c
+index c41f711..ea75a5e 100644
+--- a/mupen64plus-rsp-cxd4/orion_jit.c
++++ b/mupen64plus-rsp-cxd4/orion_jit.c
+@@ -36,8 +36,15 @@ EMSCRIPTEN_KEEPALIVE unsigned* orion_n64_rsp_jit_stats(void) { return orion_jit_
+ static int oj_cop0(u32 inst)
+ {
+     inst_word = inst;
++    orion_now = 0u - orion_jit_left;       /* NetCart: as run_task sets it, for SP_CP0_MF's polling check */
+     COP0(inst);
+-    return (GET_RCP_REG(SP_STATUS_REG) & SP_STATUS_HALT) ? 1 : 0;
++    if (GET_RCP_REG(SP_STATUS_REG) & SP_STATUS_HALT)
++        return 1;
++    if (orion_spin_exit) {                 /* NetCart: polling, the slice ends here (see run_task) */
++        orion_spin_exit = 0;
++        return 1;
++    }
++    return 0;
+ }
+ static void oj_cop2(u32 inst) { inst_word = inst; COP2(inst); }
+ static void oj_lwc2(u32 inst) { inst_word = inst; MWC2_load(inst); }
+@@ -311,6 +318,7 @@ static void emit_inst(unsigned k)
+ 
+     if (cls == C_EXITOP) {
+         if ((inst >> 26) == 020) {             /* COP0: halts, or wrote IMEM by DMA */
++            ec(0); elg(L_LEFT); emem(W_STORE, 2, a_left);        /* oj_cop0 reads it */
+             ec((s32)inst); e1(W_CALL); eu(F_COP0);
+             e1(W_IF); e1(0x40); exit_to(k, 1, OJ_EXIT, pcn); e1(W_END);
+             ec(0); emem(W_LOAD, 2, a_dirty);
+@@ -365,6 +373,7 @@ static void emit_inst(unsigned k)
+         if ((dsinst >> 26) == 020) {
+             /* COP0 in the delay slot (common: MTC0 after a jump), run as the interpreter would
+              * with PC = target: halt -> exit there; IMEM written -> hand back there */
++            ec(0); elg(L_LEFT); emem(W_STORE, 2, a_left);        /* oj_cop0 reads it */
+             ec((s32)dsinst); e1(W_CALL); eu(F_COP0);
+             e1(W_IF); e1(0x40);
+             if (dynamic) elg(L_T); else ec((s32)target);
 diff --git a/mupen64plus-rsp-cxd4/su.c b/mupen64plus-rsp-cxd4/su.c
-index db16cee..bb51a37 100644
+index c4e57e1..590aaa7 100644
 --- a/mupen64plus-rsp-cxd4/su.c
 +++ b/mupen64plus-rsp-cxd4/su.c
-@@ -52,10 +52,30 @@ u8 conf[32];
+@@ -52,10 +52,31 @@ u8 conf[32];
  
  int MF_SP_STATUS_TIMEOUT;
  
-+/* Orion: the slice's instruction count when this status read ran (set by run_task), and
++/* Orion: the slice's instruction count when this status read ran (set by run_task and by the
++ * recompiled code), and
 + * whether the read found the RSP polling (run_task then ends the slice). */
 +static u32 orion_now;
 +static int orion_spin_exit;
@@ -74,11 +98,15 @@ index db16cee..bb51a37 100644
      if (rd == 0x7) {
          if (CFG_MEND_SEMAPHORE_LOCK == 0)
              return;
-@@ -2181,9 +2201,14 @@ EX:
+@@ -2184,9 +2205,18 @@ EX:
              LUI(inst_word);
              break;
          case 020:
++#ifdef ORION_FAST_RSP
++            orion_now = 0u - orion_left;      /* counts up, like orion_budget */
++#else
 +            orion_now = orion_budget;
++#endif
              COP0(inst_word);
              if (GET_RCP_REG(SP_STATUS_REG) & SP_STATUS_HALT)
                  goto RSP_halted_CPU_exit_point;

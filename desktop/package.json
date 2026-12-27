@@ -1,7 +1,7 @@
 {
   "name": "netcart-desktop",
   "productName": "NetCart Desktop",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Desktop N64 emulator with NetCart online play, built on the NetCart reference core",
   "main": "main.js",
   "license": "MIT",
@@ -13,6 +13,7 @@
     "test:net": "node scripts/vendor.js && node test/net-4p.js vendor/core/n64.js ../tools/naval_net.z64 test-shots",
     "dist:win": "node scripts/vendor.js && electron-builder --win --x64 --publish never",
     "dist:linux": "node scripts/vendor.js && electron-builder --linux --x64 --publish never",
+    "dist:mac": "node scripts/vendor.js && electron-builder --mac --x64 --publish never -c.electronVersion=43.10.1",
     "test:app": "xvfb-run -a node test/app-2p.js ../tools/naval_net.z64 test-shots",
     "release-notes": "node scripts/release-notes.js"
   },
@@ -63,6 +64,23 @@
       "target": [
         "AppImage",
         "tar.gz"
+      ]
+    },
+    "mac": {
+      "icon": "renderer/icon.png",
+      "artifactName": "NetCart-Desktop-${version}-mac-intel.${ext}",
+      "category": "public.app-category.games",
+      "minimumSystemVersion": "12.0",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "notarize": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Online games send NetCart traffic to the other players."
+      },
+      "target": [
+        "dmg",
+        "zip"
       ]
     }
   },

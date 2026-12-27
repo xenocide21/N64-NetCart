@@ -18,7 +18,10 @@ const files = [
 // the native engine, when native/build.sh has built it
 if (fs.existsSync(path.join(root, "desktop/native/dist/netcart-ares.node")))
   files.push(["desktop/native/dist/netcart-ares.node", "native/netcart-ares.node"], ["desktop/native/dist/LICENSE", "native/LICENSE-ares.txt"],
-             ["desktop/native/native.js", "native/native.js"]);
+             ["desktop/native/native.js", "native/native.js"], ["desktop/native/try.js", "native/try.js"]);
+// on a Mac, the library it draws with
+if (fs.existsSync(path.join(root, "desktop/native/dist/libMoltenVK.dylib")))
+  files.push(["desktop/native/dist/libMoltenVK.dylib", "native/libMoltenVK.dylib"], ["desktop/native/dist/LICENSE-MoltenVK", "native/LICENSE-MoltenVK.txt"]);
 for (const [from, to] of files) {
   const src = path.join(root, from), dst = path.join(out, to);
   if (!fs.existsSync(src)) { console.error(`missing ${from}`); process.exit(1); }

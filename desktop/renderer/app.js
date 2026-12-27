@@ -199,6 +199,11 @@ async function launch(mode, compat) {
 
   $$(".go").forEach((b) => { b.disabled = true; });
   session = { mode, started: false, opts, compat: !!compat, romName: rom.split(/[\\/]/).pop() };
+  // the first time on a Mac: a trial of ares, see engine:works in main.js
+  const trying = setTimeout(() => toast("Trying the fast ares core on this Mac. It happens once and can take a few minutes.", 180000), 1500);
+  const aresWorks = settings.core === "mupen" || !!compat || await host.aresWorks(paths.native, rom, settings.aresWorks);
+  clearTimeout(trying); $("#toast").hidden = true;
+  if (typeof aresWorks === "string") await save({ aresWorks });
   worker = new Worker("emu-worker.js");
   worker.onmessage = (e) => onWorker(e.data);
   worker.onerror = (e) => onWorker({ type: "error", text: e.message || "The emulator stopped." });
@@ -208,7 +213,7 @@ async function launch(mode, compat) {
   const glCanvas = newGlCanvas();
   const transfer = [romData];
   if (glCanvas) transfer.push(glCanvas);
-  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
 }
 
 function newGlCanvas() {

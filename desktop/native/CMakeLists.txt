@@ -10,3 +10,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_source_files_properties(glibc.c PROPERTIES COMPILE_OPTIONS "-fno-lto")
   target_link_options(netcart-ares PRIVATE -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--gc-sections -s)
 endif()
+if(APPLE)
+  # Node's own functions are in the program that loads this
+  target_link_options(netcart-ares PRIVATE -undefined dynamic_lookup -Wl,-dead_strip -Wl,-x)
+endif()

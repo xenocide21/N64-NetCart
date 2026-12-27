@@ -1,8 +1,8 @@
 name: NetCart Desktop release
 
 # Pushing a tag desktop-v<version> (for example desktop-v0.2.0) builds the
-# Windows installer and portable zip, and the Linux AppImage and tar.gz, and
-# publishes them as a GitHub release,
+# Windows installer and portable zip, the Linux AppImage and tar.gz, and the
+# disk image and zip for Intel Macs, and publishes them as a GitHub release,
 # with that version's CHANGELOG.md section as its notes. The version must
 # match desktop/package.json. A release made by hand on GitHub's website
 # with such a tag gets its files the same way.
@@ -143,5 +143,50 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#desktop-v}"
           FILES=("desktop/dist/NetCart-Desktop-$V-linux-x86_64.AppImage" "desktop/dist/NetCart-Desktop-$V-linux-x64.tar.gz")
+          ls -la "${FILES[@]}"
+          gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+
+  mac:
+    # after the Windows job, which creates the release. GitHub's last kind of
+    # Intel Mac (macOS 15; until autumn 2027)
+    needs: release
+    if: startsWith(github.ref_name, 'desktop-v')
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Native engine from an earlier build
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: desktop/native/dist
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+      - name: Build the native engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          for t in cmake ninja gsed; do command -v $t || brew install "$([ $t = gsed ] && echo gnu-sed || echo $t)"; done
+          bash desktop/native/build.sh "$RUNNER_TEMP/engine"
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build the disk image and zip
+        working-directory: desktop
+        run: npm run dist:mac
+      - name: The app is signed as a whole, starts and plays
+        working-directory: desktop
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac/NetCart Desktop.app"
+          npm install --no-save --no-audit --no-fund playwright
+          APP_EXE="$PWD/dist/mac/NetCart Desktop.app/Contents/MacOS/NetCart Desktop" node test/app-starts.js ../tools/naval_net.z64 test-shots mupen
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#desktop-v}"
+          FILES=("desktop/dist/NetCart-Desktop-$V-mac-intel.dmg" "desktop/dist/NetCart-Desktop-$V-mac-intel.zip")
           ls -la "${FILES[@]}"
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber

@@ -4,7 +4,7 @@
 "use strict";
 const { lookup } = require("./opx/controllers");
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require("electron");
-const fs = require("fs"), path = require("path"), os = require("os");
+const fs = require("fs"), path = require("path"), os = require("os"), { execFile } = require("child_process");
 
 // The threaded emulator core shares its memory between threads, which needs
 // SharedArrayBuffer; pages from file:// are not cross-origin isolated, so
@@ -106,6 +106,15 @@ async function listRoms(dir) {
   return { roms, error: null };
 }
 
+// What happened since the app started, for reports: log.txt next to settings.json
+const logLine = (text) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "log.txt"), text + "\n"); } catch (e) {} };
+function startLog() {
+  try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.rmSync(path.join(app.getPath("userData"), "log.txt"), { force: true }); } catch (e) {}
+  logLine(`NetCart Desktop ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.getSystemVersion()} ${process.arch}`);
+  logLine(`${(os.cpus()[0] || {}).model}, ${os.cpus().length} threads, ${Math.round(os.totalmem() / 2 ** 30)} GB memory`);
+  app.getGPUInfo("complete").then((g) => logLine(`graphics: ${JSON.stringify(g.gpuDevice)} ${(g.auxAttributes || {}).glRenderer || ""}`)).catch(() => {});
+}
+
 let win;
 function createWindow() {
   win = new BrowserWindow({
@@ -121,10 +130,16 @@ function createWindow() {
       backgroundThrottling: false,     // keep the game (and the netplay link) running when unfocused
     },
   });
-  Menu.setApplicationMenu(null);
+  // a Mac app without a menu has no Cmd+Q, and no copy and paste in text boxes
+  Menu.setApplicationMenu(process.platform !== "darwin" ? null : Menu.buildFromTemplate([
+    { role: "appMenu" }, { role: "editMenu" },
+    { label: "Window", submenu: [{ role: "minimize" }, { role: "togglefullscreen" }, { role: "close" }] },
+  ]));
   // The window reads original Xbox controllers over USB (renderer/xid.js). It
   // only ever loads the app's own pages.
   win.webContents.session.setDevicePermissionHandler((d) => d.deviceType === "usb" && d.origin.startsWith("file:"));
+  let lines = 0;
+  win.webContents.on("console-message", (e) => { if (lines++ < 2000) logLine(e.message); });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   if (process.env.NETCART_DEVTOOLS) win.webContents.openDevTools({ mode: "detach" });
@@ -144,6 +159,23 @@ ipcMain.handle("app:paths", () => {
            net: path.join(__dirname, "net"),
            saves: path.join(app.getPath("userData"), "saves"),
            version: app.getVersion() };
+});
+// Macs: does the native engine get along with this one's graphics? A trial in
+// another process (native/try.js) says. Answers true or false, or what a yes
+// holds for (the window keeps that: known), so it is asked once per version.
+let aresTrial = null;
+ipcMain.handle("engine:works", (e, native, rom, known) => {
+  if (process.platform !== "darwin" || !fs.existsSync(native)) return true;
+  const key = `${app.getVersion()} ${os.release()}`;
+  if (known === key) return true;
+  aresTrial = aresTrial || new Promise((done) => {
+    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NETCART_VULKAN_LOG: "1", MVK_CONFIG_LOG_LEVEL: "3" }, timeout: 180000, maxBuffer: 16 << 20 }, (err, out, text) => {
+      // translating its drawing programs for an old graphics chip can take minutes the first time
+      logLine(`ares trial: ${!err ? "works" : err.killed ? "stopped, it took too long" : `failed, ${err.signal || err.code}`}\n${out}${text}`);
+      done(err ? false : key);
+    });
+  });
+  return aresTrial;
 });
 ipcMain.handle("rom:choose", async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -187,6 +219,7 @@ app.whenReady().then(() => {
     const s = loadSettings();
     saveSettings({ ...s, rom, romDir: s.romDir || path.dirname(rom) });
   }
+  startLog();
   createWindow();
 });
 app.on("window-all-closed", () => app.quit());

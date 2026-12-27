@@ -6,6 +6,9 @@
 #include <mutex>
 #include <vector>
 #include <nall/main.hpp>
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 #include "node.hpp"
 #include "netcart_dev.hpp"
 #include "opx_dev.hpp"
@@ -190,6 +193,14 @@ auto nall::main(nall::Arguments) -> void {}
 #undef dllexport  // nall has a macro of that name
 NAPI_MODULE_INIT() {
   if(!nodeReady()) return nullptr;
+#if defined(__APPLE__)
+  // macOS has no Vulkan of its own: use the MoltenVK library next to this file
+  Dl_info self;
+  if(dladdr((void*)call, &self) && self.dli_fname) {
+    std::string file = self.dli_fname;
+    setenv("GRANITE_VULKAN_LIBRARY", (file.substr(0, file.rfind('/') + 1) + "libMoltenVK.dylib").c_str(), 0);
+  }
+#endif
   napi_value ab, f; napi_ref keep;
   napi_create_arraybuffer(env, HEAP, (void**)&heap, &ab); napi_create_reference(env, ab, 1, &keep);
   napi_create_function(env, "call", 4, call, nullptr, &f);

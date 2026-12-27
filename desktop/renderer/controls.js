@@ -22,6 +22,7 @@ const STICK_NAMES = ["Left stick left", "Left stick right", "Left stick up", "Le
 const KEY_NAMES = { ArrowUp: "Up arrow", ArrowDown: "Down arrow", ArrowLeft: "Left arrow", ArrowRight: "Right arrow",
   ShiftLeft: "Left Shift", ShiftRight: "Right Shift", ControlLeft: "Left Ctrl", ControlRight: "Right Ctrl", AltLeft: "Left Alt", AltRight: "Right Alt",
   MetaLeft: "Left Win", MetaRight: "Right Win" };
+if (/^Mac/.test(navigator.platform)) Object.assign(KEY_NAMES, { AltLeft: "Left Option", AltRight: "Right Option", MetaLeft: "Left Command", MetaRight: "Right Command" });
 
 // What a gamepad and its parts are called; also used by the test page.
 const PadNames = {
