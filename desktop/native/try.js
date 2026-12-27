@@ -4,10 +4,13 @@
 //   ELECTRON_RUN_AS_NODE=1 <the app> try.js <netcart-ares.node> <rom>
 "use strict";
 const [addon, rom] = process.argv.slice(2);
+const began = Date.now(), note = (what) => console.error(`${what} after ${Date.now() - began} ms`);
 const M = require("./native.js")(addon);
 M.FS.writeFile("/rom/game.z64", require("fs").readFileSync(rom));
 if (!M._or_load()) throw new Error("the ROM was refused");
-for (let f = 0; f < 60; f++) { M._or_run(); M._or_audio_clear(); }
+note("started");
+for (let f = 0; f < 60; f++) { M._or_run(); M._or_audio_clear(); if (f === 0) note("first field"); }
+note("60 fields");
 if (!M._or_fb_w()) throw new Error("no picture");
 M._or_unload();
 process.exit(0);

@@ -111,7 +111,7 @@ async function start(m) {
   if (ares && !m.aresWorks) log("emulator: native engine does not work here");
   if (ares && !m.compat && m.aresWorks) M = await bootAres(paths, rom);
   if (!M && m.core === "ares" && !m.compat) {
-    note = paths.native && fs.existsSync(paths.native) ? "ares could not start on this PC (it needs Vulkan)." : "This version comes without ares.";
+    note = paths.native && fs.existsSync(paths.native) ? (process.platform === "darwin" ? "ares could not start on this Mac (it needs graphics with Metal)." : "ares could not start on this PC (it needs Vulkan).") : "This version comes without ares.";
     note += " Playing on Mupen64Plus.";
   }
   if (!M && m.glCanvas && !isLibdragon(rom) && process.env.NETCART_RENDERER !== "software" && webgl2()) {

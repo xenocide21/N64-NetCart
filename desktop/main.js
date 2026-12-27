@@ -169,8 +169,9 @@ ipcMain.handle("engine:works", (e, native, rom, known) => {
   const key = `${app.getVersion()} ${os.release()}`;
   if (known === key) return true;
   aresTrial = aresTrial || new Promise((done) => {
-    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, timeout: 30000 }, (err, out, text) => {
-      if (err) logLine(`the native engine does not work here: ${err.signal || err.code} ${text}`);
+    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NETCART_VULKAN_LOG: "1", MVK_CONFIG_LOG_LEVEL: "3" }, timeout: 180000, maxBuffer: 16 << 20 }, (err, out, text) => {
+      // translating its drawing programs for an old graphics chip can take minutes the first time
+      logLine(`ares trial: ${!err ? "works" : err.killed ? "stopped, it took too long" : `failed, ${err.signal || err.code}`}\n${out}${text}`);
       done(err ? false : key);
     });
   });

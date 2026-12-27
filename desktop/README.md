@@ -21,7 +21,8 @@ Download the newest version from the
 | `NetCart-Desktop-<version>-mac-intel.dmg` | Mac, macOS 12 or newer: open it and drag the app to Applications |
 
 All are for 64-bit PCs (x86-64). For full speed in homebrew, have a graphics
-card with a current driver (Vulkan); on Linux the ares core also needs glibc
+card with a current driver (Vulkan; on a Mac, Metal: System Report, Graphics,
+shows it); on Linux the ares core also needs glibc
 2.35 or newer (Ubuntu 22.04, Debian 12 or later). Without either, games play
 on the slower core.
 
