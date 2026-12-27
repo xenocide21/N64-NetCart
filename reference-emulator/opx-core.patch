@@ -68,10 +68,10 @@ index 2e6e6cd..2bcf858 100644
  #include "cart/netcart_dev.h"
  #endif
 diff --git a/mupen64plus-core/src/device/r4300/interrupt.c b/mupen64plus-core/src/device/r4300/interrupt.c
-index 980c9ef..bf2b577 100644
+index 31fad99..de2e910 100644
 --- a/mupen64plus-core/src/device/r4300/interrupt.c
 +++ b/mupen64plus-core/src/device/r4300/interrupt.c
-@@ -452,6 +452,9 @@ void nmi_int_handler(void* opaque)
+@@ -454,6 +454,9 @@ void nmi_int_handler(void* opaque)
      pif_bootrom_hle_execute(r4300);
      // clear all interrupts, reset interrupt counters back to 0
      cp0_regs[CP0_COUNT_REG] = 0;

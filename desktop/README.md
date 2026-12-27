@@ -328,7 +328,7 @@ node test/audio-slow.js                             # the sound stays whole belo
 
 ## Known limits
 
-- The app runs on x86-64 Windows and Linux; there is no macOS version.
+- The app runs on x86-64 Windows and Linux, and on Macs with an Intel processor.
 - Mupen64Plus is WebAssembly. For homebrew it draws in software (Angrylion), and the app
   runs the threaded core (`vendor/core-mt`): the RDP draws on several threads.
   If that core cannot start, it falls back to the single-threaded one, and

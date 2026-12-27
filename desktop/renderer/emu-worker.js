@@ -166,10 +166,16 @@ async function boot(paths, compat, rom, vars, glCanvas, native) {
   return ok ? core : null;
 }
 
-// The threaded core (vendor/core-mt) is about 40% faster: the RDP draws on
-// several threads. It needs SharedArrayBuffer and worker threads; if it
+// The threaded core (vendor/core-mt) draws on a thread of its own while the
+// game goes on, and helper threads (and this one, when it has to wait) take
+// some of the lines: one per processor thread past three, up to four, as on
+// Orion. NETCART_HELPERS=n sets it. It needs SharedArrayBuffer; if it
 // cannot start, the single-threaded core runs instead. NETCART_CORE=compat
 // forces the single-threaded one.
+const drawingHelpers = () => {
+  const asked = parseInt(process.env.NETCART_HELPERS, 10);
+  return Math.max(0, Math.min(4, Number.isFinite(asked) ? asked : (navigator.hardwareConcurrency || 2) - 3));
+};
 async function loadCore(paths, compat) {
   const open = async (file) => {
     const dir = path.dirname(file);
@@ -183,13 +189,16 @@ async function loadCore(paths, compat) {
       // Node worker threads in a renderer), so it gets its files as URLs
       // and the wasm bytes directly (fetch cannot read file:// URLs)
       const dir = path.dirname(paths.coreFast);
+      const helpers = drawingHelpers();
       const url = (f) => require("url").pathToFileURL(path.join(dir, f)).href;
       const mod = await require(paths.coreFast)({
         print: said, printErr: said,
         locateFile: (f) => url(f), mainScriptUrlOrBlob: url("n64.js"),
         wasmBinary: fs.readFileSync(path.join(dir, "n64.wasm")),
+        orionPool: 2 + helpers,           // Web Workers made at the start: the drawing threads, and one spare
       });
-      log("emulator: threaded core");
+      mod._orion_n64_rdp_helpers(helpers);
+      log(`emulator: threaded core, ${helpers} drawing helpers`);
       post({ type: "core", name: "threaded" });
       return mod;
     } catch (e) { log(`emulator: threaded core failed (${e && e.message}), using the single-threaded core`); }

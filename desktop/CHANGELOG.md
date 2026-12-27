@@ -6,6 +6,10 @@ The window shows its version at the bottom of the launcher.
 
 ## 0.5.1 (test versions)
 
+- **Mupen64Plus is faster in homebrew.** Both its cores are rebuilt from Orion's
+  newest one (2026.12.26-4): the RSP's programs are translated to WebAssembly,
+  and several threads share the drawing. Street Racer 64's benchmark needs about
+  18% less time per frame on a 4-core test machine. NetCart and OPX work as before.
 - **For Macs with an Intel processor**, macOS 12 Monterey or newer. A Mac with
   an Apple processor runs it through Rosetta. The ares core draws through
   MoltenVK, which comes with it.
