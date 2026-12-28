@@ -1,0 +1,15 @@
+{
+  "title": "Street Racer 64",
+  "save": "street_racing_64.srm",
+  "cover": "street-racer-64.jpg",
+  "keys": [
+    ["Steer", "A, D", "Left stick"],
+    ["Gas", "U", "Right trigger"],
+    ["Brake", "O", "Left trigger"],
+    ["Handbrake", "Space", "Left bumper"],
+    ["Nitrous", "E", "Right bumper"],
+    ["Map", "J", "X"],
+    ["Enter race or shop", "L", "A"],
+    ["Start", "Enter", "Start"]
+  ]
+}
