@@ -24,8 +24,11 @@ single-threaded 58%. Below full speed the game runs in slow motion and the sound
 
 - Kind of project: HTML. Upload the zip and tick "This file will be played in the browser". Other files can stay as downloads.
 - Viewport 960 x 720. The page has its own Play and Fullscreen buttons.
-- **SharedArrayBuffer support** (Embed options). On: full speed right in the page, but embeds on that page, such as a YouTube trailer, may stop
-  working. Off: the start screen offers "Play in its own tab", where `coi-sw.js` turns on the same thing, and "Play right here (slower)".
+- **SharedArrayBuffer support** (Embed options). On: the fast core right in the page; the YouTube trailer becomes a picture that opens YouTube.
+  Off: the start screen offers "Play in its own tab", where `coi-sw.js` turns on the same thing, and "Play right here (slower)".
+- A project that already has zips: itch may try to run an old one ("There was a problem loading your project"). Check after saving that the tick is
+  on the browser zip, save again if not, and move that zip to the top.
+- An HTML project hides the trailer and the screenshots. Edit theme, Screenshots: Sidebar brings them back.
 - itch's limits: 1,000 files, 500 MB unpacked, 200 MB for a file.
 - Keep the project free of charge: angrylion's RDP Plus, which draws the picture, comes from MAME code that may not be sold or used commercially.
 
@@ -36,4 +39,4 @@ NetCart Desktop's. The game in the page and in its own tab have separate saves. 
 
 ## Not tried yet
 
-itch.io itself, Firefox, Safari, phones (there are no touch controls), and a real gamepad.
+Firefox, Safari, phones (there are no touch controls), and a real gamepad.
