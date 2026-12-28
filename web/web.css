@@ -1,0 +1,18 @@
+/* What the browser version adds to NetCart Desktop's style.css */
+#start { display: grid; place-items: center; overflow-y: auto; padding: 16px; background: #05070d url(cover.jpg) center / cover no-repeat; }
+.start-box { background: rgba(8, 12, 22, .86); border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; width: min(520px, 100%); text-align: center; display: flex; flex-direction: column; gap: 12px; }
+.start-box h1 { margin: 0; font-size: 26px; }
+.start-box p { margin: 0; }
+.start-buttons { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.big { font-size: 19px; padding: 13px 20px; text-decoration: none; }
+.big:not(.primary) { font-size: 15px; padding: 9px 16px; }
+.keys { display: grid; grid-template-columns: auto auto auto; gap: 3px 14px; justify-content: center; text-align: left; font-size: 13.5px; }
+.keys b { font-weight: 600; } .keys span, .keys i { color: var(--muted); font-style: normal; }
+.links { display: flex; justify-content: center; gap: 20px; }
+.warning { color: var(--warn); font-size: 13.5px; }
+.dialog a { color: var(--accent); }
+.dialog { max-height: 96vh; overflow-y: auto; }
+.corner { position: absolute; top: 8px; left: 8px; display: flex; gap: 6px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+#game.cursor .corner { opacity: .9; pointer-events: auto; }
+.corner .btn { padding: 5px 11px; font-size: 13px; }
+@media (max-height: 560px) { .start-box { padding: 14px 20px; gap: 8px; } .start-box h1 { font-size: 21px; } }

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@TITLE@</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="web.css">
+</head>
+<body data-title="@TITLE@" data-save="@SAVE@" data-size="@SIZE@">
+
+<!-- ============ start ============ -->
+<main id="start" class="screen">
+  <div class="start-box">
+    <h1>@TITLE@</h1>
+    <div id="start-buttons" class="start-buttons">
+      <a id="new-tab" class="btn primary big" target="_blank" rel="noopener" hidden>Play in its own tab</a>
+      <button id="play" class="btn primary big" type="button">Play</button>
+    </div>
+    <p id="start-note" class="muted"></p>
+    <div id="progress" class="bar" hidden><i></i></div>
+    <p id="error" class="error" role="alert" hidden></p>
+    @KEYS@
+    <p id="save-warning" class="warning" hidden></p>
+    <p class="links">
+      <button class="link" type="button" data-act="controls">Controls</button>
+      <button class="link" type="button" data-act="saves">Your save</button>
+      <button class="link" type="button" data-act="about">About</button>
+    </p>
+  </div>
+</main>
+
+<!-- ============ game ============ -->
+<main id="game" class="screen" hidden>
+  <canvas id="screen"></canvas>
+  <div class="hud"><span id="hud-speed"></span></div>
+  <div class="corner">
+    <button id="corner-menu" class="btn" type="button" data-act="menu" tabindex="-1">Menu</button>
+    <button id="corner-full" class="btn" type="button" data-act="fullscreen" tabindex="-1">Fullscreen</button>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</main>
+
+<!-- ============ menu ============ -->
+<div id="pause" class="overlay" hidden>
+  <div class="dialog">
+    <h2>Paused</h2>
+    <div class="stack">
+      <button class="btn primary" type="button" data-act="resume">Resume</button>
+      <button class="btn" type="button" data-act="fullscreen">Fullscreen</button>
+      <button class="btn" type="button" data-act="controls">Controls</button>
+      <button class="btn" type="button" data-act="saves">Your save</button>
+      <button class="btn" type="button" data-act="reset">Reset console</button>
+    </div>
+    <label class="field slider"><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.05"></label>
+    <label class="check"><input id="show-speed" type="checkbox"> Show speed</label>
+    <label class="check"><input id="opx" type="checkbox"> Analog triggers and rumble (from the next start)</label>
+    <p id="pause-core" class="muted"></p>
+  </div>
+</div>
+
+<!-- ============ save ============ -->
+<div id="saves" class="overlay" hidden>
+  <div class="dialog">
+    <h2>Your save</h2>
+    <p id="saves-state"></p>
+    <p class="muted">The save stays in this browser, and clearing the browser's data deletes it. Download it to keep a copy, or to go on in NetCart Desktop: put the file into its saves folder.</p>
+    <div class="stack">
+      <button id="save-download" class="btn" type="button">Download the save</button>
+      <button id="save-upload" class="btn" type="button">Load a save file…</button>
+      <input id="save-file" type="file" accept=".srm" hidden>
+      <button class="btn primary" type="button" data-act="close">Done</button>
+    </div>
+    <p id="saves-message" class="message" role="status"></p>
+  </div>
+</div>
+
+<!-- ============ controls (controls.js, shared with NetCart Desktop) ============ -->
+<div id="controls" class="overlay" hidden>
+  <div class="dialog wide">
+    <h2>Controls</h2>
+    <p class="muted">Click a box, then press the key or button you want there. A box lights up while you press it. Esc is always the menu.</p>
+    <div class="controls-table">
+      <table>
+        <thead><tr>
+          <th>N64</th>
+          <th>Keyboard
+            <span class="tools"><button id="set-keys" class="link" type="button">Set all</button><button id="default-keys" class="link" type="button">Defaults</button></span></th>
+          <th>Gamepad: <span id="pad-name"></span>
+            <span class="tools"><button id="set-pad" class="link" type="button">Set all</button><button id="default-pad" class="link" type="button">Defaults</button></span></th>
+        </tr></thead>
+        <tbody id="controls-body"></tbody>
+      </table>
+    </div>
+    <p id="controls-message" class="message" role="status"></p>
+    <div class="row">
+      <button class="btn primary" type="button" data-act="close">Done</button>
+      <button id="skip" class="btn" type="button" hidden>Skip</button>
+      <button id="cancel" class="btn" type="button" hidden>Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ about ============ -->
+<div id="about" class="overlay" hidden>
+  <div class="dialog">
+    <h2>About</h2>
+    <p>@TITLE@ @VERSION@, played by NetCart in your browser. The browser version has no online play; the downloads do.</p>
+    <p>The emulator is Mupen64Plus-Next with angrylion's RDP Plus and the CXD4 RSP, as changed by Orion (Frank Gallucci) and NetCart (Xenocide21). It is free software under the GNU GPL 2: <a href="LICENSES.txt" target="_blank" rel="noopener">licenses</a>, <a href="source/emulator-source.tar.gz" download>source code</a>.</p>
+    <p class="muted">Not affiliated with Nintendo.</p>
+    <div class="row"><button class="btn primary" type="button" data-act="close">Done</button></div>
+  </div>
+</div>
+
+<script src="store.js"></script>
+<script src="input.js"></script>
+<script src="controls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
