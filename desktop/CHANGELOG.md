@@ -4,6 +4,15 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.6.0 (not released yet)
+
+- **HD picture.** The launcher has a Picture setting: Original (the default, as
+  before), HD (2x) or HD (4x). With the ares core, games' 3D is drawn with two or
+  four times the lines and columns, 1280 x 960 at 4x for most games, so edges and
+  distant signs are clear. Textures and 2D artwork keep the N64's detail. Saves
+  and online play do not change. 4x needs a good graphics card. If the HD picture
+  does not start, the game plays with the original one and says so.
+
 ## 0.5.1 (2026-12-27)
 
 - **Mupen64Plus is faster in homebrew.** Both its cores are rebuilt from Orion's

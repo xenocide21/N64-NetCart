@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld("host", {
   setSettings: (s) => ipcRenderer.invoke("settings:set", s),
   addresses: () => ipcRenderer.invoke("net:addresses"),
   paths: () => ipcRenderer.invoke("app:paths"),
-  aresWorks: (native, rom, known) => ipcRenderer.invoke("engine:works", native, rom, known),
+  aresWorks: (native, rom, known, picture) => ipcRenderer.invoke("engine:works", native, rom, known, picture),
   chooseRom: () => ipcRenderer.invoke("rom:choose"),
   chooseRomDir: () => ipcRenderer.invoke("rom:chooseDir"),
   listRoms: (dir) => ipcRenderer.invoke("rom:list", dir),

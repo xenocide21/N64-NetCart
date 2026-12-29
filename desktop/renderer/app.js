@@ -17,6 +17,11 @@ const CORE_NOTES = {
   ares: "Fastest. Draws on your graphics card and needs Vulkan. Commercial games are not tested on it yet.",
   mupen: "Runs on any PC, but slower with homebrew.",
 };
+const PICTURE_NOTES = {
+  1: "As a real N64 draws it.",
+  2: "Sharper 3D: twice the lines and columns. Needs the ares core and a graphics card.",
+  4: "Sharpest 3D: 1280 x 960 in most games. Needs the ares core and a good graphics card. If a game slows down, choose 2x.",
+};
 const CORE_NAMES = { native: "ares", threaded: "Mupen64Plus", "single-threaded": "Mupen64Plus (single-threaded)" };
 const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
 
@@ -41,6 +46,12 @@ async function init() {
   const coreNote = () => { $("#core-note").textContent = CORE_NOTES[settings.core]; };
   coreNote();
   $("#core").addEventListener("change", () => { settings.core = $("#core").value; coreNote(); save({ core: settings.core }); });
+  if (!PICTURE_NOTES[settings.picture]) settings.picture = 1;
+  $("#picture").value = settings.picture;
+  const pictureNote = () => { $("#picture-note").textContent = settings.picture > 1 && settings.core === "mupen" ? "Mupen64Plus draws the original picture. Choose ares for HD." : PICTURE_NOTES[settings.picture]; };
+  pictureNote();
+  $("#picture").addEventListener("change", () => { settings.picture = +$("#picture").value; pictureNote(); save({ picture: settings.picture }); });
+  $("#core").addEventListener("change", pictureNote);
   if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
   $("#opx").value = settings.opx;
   $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
@@ -201,7 +212,10 @@ async function launch(mode, compat) {
   session = { mode, started: false, opts, compat: !!compat, romName: rom.split(/[\\/]/).pop() };
   // the first time on a Mac: a trial of ares, see engine:works in main.js
   const trying = setTimeout(() => toast("Trying the fast ares core on this Mac. It happens once and can take a few minutes.", 180000), 1500);
-  const aresWorks = settings.core === "mupen" || !!compat || await host.aresWorks(paths.native, rom, settings.aresWorks);
+  let picture = settings.picture;
+  const works = (p) => host.aresWorks(paths.native, rom, settings.aresWorks, p);
+  let aresWorks = settings.core === "mupen" || !!compat || await works(picture);
+  if (!aresWorks && picture > 1) { picture = 1; aresWorks = await works(1); }
   clearTimeout(trying); $("#toast").hidden = true;
   if (typeof aresWorks === "string") await save({ aresWorks });
   worker = new Worker("emu-worker.js");
@@ -213,7 +227,7 @@ async function launch(mode, compat) {
   const glCanvas = newGlCanvas();
   const transfer = [romData];
   if (glCanvas) transfer.push(glCanvas);
-  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, picture, wantedPicture: settings.picture, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
 }
 
 function newGlCanvas() {
@@ -240,7 +254,7 @@ function onWorker(m) {
     break;
   case "core":
     session.core = m.name;
-    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}`;
+    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}${m.picture > 1 ? `, HD picture ${m.picture}x` : ""}`;
     // a fast core that shows nothing for 10 s is stuck: play on the
     // single-threaded core instead
     if (m.name !== "single-threaded") {

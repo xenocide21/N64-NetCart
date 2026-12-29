@@ -89,11 +89,11 @@ function fail(err) {
 
 // ares, the native engine, where there is one (it needs Vulkan). Null: play on
 // the WebAssembly cores (Mupen64Plus). NETCART_CORE=threaded or compat skips it.
-async function bootAres(paths, rom) {
+async function bootAres(paths, rom, picture) {
   if (!paths.native || process.env.NETCART_CORE || !fs.existsSync(paths.native)) return null;
   try {
-    const core = await boot(paths, false, rom, {}, null, true);
-    if (core) { log("emulator: native engine"); post({ type: "core", name: "native" }); }
+    const core = await boot(paths, false, rom, {}, null, true, picture);
+    if (core) { log(`emulator: native engine, picture ${picture}x`); post({ type: "core", name: "native", picture }); }
     return core;
   } catch (e) { log(`emulator: native engine did not start (${e && e.message})`); return null; }
 }
@@ -109,7 +109,12 @@ async function start(m) {
   log(`renderer: canvas ${!!m.glCanvas}, libdragon ROM ${isLibdragon(rom)}, WebGL 2 ${webgl2()}`);
   const ares = m.core === "ares" || (m.core !== "mupen" && isLibdragon(rom));
   if (ares && !m.aresWorks) log("emulator: native engine does not work here");
-  if (ares && !m.compat && m.aresWorks) M = await bootAres(paths, rom);
+  if (ares && !m.compat && m.aresWorks) {
+    const picture = [2, 4].includes(m.picture) ? m.picture : 1;
+    M = await bootAres(paths, rom, picture);
+    if (!M && picture > 1) M = await bootAres(paths, rom, 1);
+    if (M && M.picture < m.wantedPicture) note = "The HD picture did not start with this graphics card. Playing with the original one.";
+  }
   if (!M && m.core === "ares" && !m.compat) {
     note = paths.native && fs.existsSync(paths.native) ? (process.platform === "darwin" ? "ares could not start on this Mac (it needs graphics with Metal)." : "ares could not start on this PC (it needs Vulkan).") : "This version comes without ares.";
     note += " Playing on Mupen64Plus.";
@@ -152,8 +157,9 @@ async function start(m) {
 }
 
 // Loads a core and the ROM on it; null when the core refuses the ROM.
-async function boot(paths, compat, rom, vars, glCanvas, native) {
+async function boot(paths, compat, rom, vars, glCanvas, native, picture) {
   const core = native ? require(path.join(path.dirname(paths.native), "native.js"))(paths.native) : await loadCore(paths, compat);
+  if (native) core.picture = picture;
   if (glCanvas) core.specialHTMLTargets["#screen"] = glCanvas;   // the canvas Orion's frontend draws on
   for (const d of ["/system", "/saves", "/rom"]) try { core.FS.mkdir(d); } catch (e) {}
   core._or_init();
@@ -291,9 +297,12 @@ function sendFrame() {
   const w = M._or_fb_w(), h = M._or_fb_h();
   if (!w || !h) return;
   const px = new Uint8ClampedArray(w * h * 4);
-  px.set(M.HEAPU8.subarray(M._or_fb(), M._or_fb() + w * h * 4));
-  const u = new Uint32Array(px.buffer);
-  for (let i = 0; i < u.length; i++) u[i] |= 0xff000000;     // opaque
+  const at = M._or_fb();                  // asked for once: the native engine copies the picture there on every call
+  px.set(M.HEAPU8.subarray(at, at + w * h * 4));
+  if (!M.native) {                        // the native engine's is opaque already
+    const u = new Uint32Array(px.buffer);
+    for (let i = 0; i < u.length; i++) u[i] |= 0xff000000;
+  }
   post({ type: "frame", w, h, data: px }, [px.buffer]);
 }
 

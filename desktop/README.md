@@ -188,6 +188,21 @@ The launcher's **Emulator core** choice:
 Both use the same save files and the same NetCart online play, and players on
 different cores can play together. The pause menu shows which core is running.
 
+### HD picture
+
+The launcher's **Picture** choice, for the ares core only:
+
+- **Original** (the default): as a real N64 draws it, 320 x 240 in most games.
+- **HD (2x)** and **HD (4x)**: the graphics card draws the 3D with two or four
+  times the lines and columns. At 4x most games get 1280 x 960. Textures, text and
+  other 2D artwork keep the N64's detail.
+
+The game still gets the original picture in the console's memory, so its saves,
+its speed inside and online play are the same, and players with different settings
+can play together. HD costs graphics card time: if the fps counter turns yellow,
+choose 2x. If HD does not start, the app plays with the original picture and says
+so. `NETCART_PICTURE=2` or `4` sets it for the tests that run without the window.
+
 Mupen64Plus has two renderers, picked for each ROM:
 
 - **libdragon homebrew** (Naval Combat Operations, Street Racer 64, DamN64 and

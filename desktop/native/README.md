@@ -11,6 +11,9 @@ half the CPU time of the WebAssembly cores.
   those of `reference-emulator/src/netcart_dev.c`: change both together.
 - `opx_dev.hpp` puts the virtual OPX (`opx_dev.c`) on the same bus.
 - Saves keep the layout of the `.srm` files the app already writes.
+- `M.picture` (1, 2 or 4, set before `_or_load`) is how much finer than the
+  console it draws: ares' SD, HD and UHD. At 4 the addon hands on the mean of each
+  pair of columns, because the video output has twice the columns of most games.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
   `scripts/vendor.js` packs it when it is there. GitHub does this
   for Windows, Linux and Intel Macs.
