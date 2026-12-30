@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const app = await electron.launch({ executablePath: require(path.join(APP, "node_modules", "electron")),
     args: [APP, "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow();
-  win.on("console", (m) => { if (/emulator:|rror/.test(m.text())) console.log(m.text()); });
+  win.on("console", (m) => { if (/emulator:|^speed:|rror/.test(m.text())) console.log(m.text()); });
   await win.click('button.mode[data-mode="offline"]');
   await win.click('button.go[data-go="offline"]');
   await sleep(+(process.env.WAIT || 15000));

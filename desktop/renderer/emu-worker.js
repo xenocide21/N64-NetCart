@@ -23,6 +23,7 @@ let away = 0, spare = [], heldUp = 0;      // heldUp: since when all were away, 
 
 const post = (m, t) => self.postMessage(m, t || []);
 const log = (text) => post({ type: "log", text });
+const spent = { run: 0, copy: 0, fields: 0, since: 0 };        // milliseconds, for log.txt
 let coreSaid = "";         // its last words, to say why a ROM was refused
 const said = (t) => { coreSaid = String(t).replace(/^\[core\] /, "").trim(); log("core: " + t); };
 
@@ -287,7 +288,9 @@ function runFrame(now) {
     if (padsNew && pad.pads) { opx.setPads(pad.pads, now); padsNew = false; }
     opx.publish();
   }
+  const began = performance.now();
   M._or_run();
+  spent.done = performance.now(); spent.run += spent.done - began; spent.fields++;
   freshHeap();
   if (opx) for (const f of opx.feedback()) post({ type: "rumble", ...f });
   const n = M._or_audio_frames();
@@ -331,17 +334,36 @@ function status(now) {
   post({ type: "status", fps: fpsShown, target: fps, net });
 }
 
+// where the time goes, every 20 seconds
+function report(now) {
+  if (spent.since && now - spent.since < 20000) return;
+  if (spent.since && spent.fields) {
+    const each = (ms) => (ms / spent.fields).toFixed(1);
+    log(`speed: ${(spent.fields * 1000 / (now - spent.since)).toFixed(1)} fps, a field takes ${each(spent.run)} ms to emulate${M._or_waited ? ` (${each(M._or_waited() / 1000)} of them waiting for the graphics card)` : ""} and ${each(spent.copy)} ms to hand over`);
+  } else if (M._or_waited) M._or_waited();
+  spent.run = spent.copy = spent.fields = 0; spent.since = now;
+}
+
+// A timer never waits for less than 4 ms here. What is shorter goes by way of a
+// message, which also lets the others in between.
+const soon = new MessageChannel();
+soon.port1.onmessage = () => { if (performance.now() >= next || !running || paused) loop(); else soon.port2.postMessage(0); };
+function again() {
+  const wait = next - performance.now();
+  if (wait < 4.5) soon.port2.postMessage(0); else setTimeout(loop, wait);
+}
+
 function loop() {
   if (!running) return;
   const now = performance.now(), period = 1000 / fps;
-  if (paused) { keepSave(now); status(now); setTimeout(loop, 50); return; }
+  if (paused) { keepSave(now); status(now); spent.since = 0; setTimeout(loop, 50); return; }
   let ran = 0;
   while (now >= next && ran < 4) { runFrame(now); next += period; ran++; }
   if (now - next > 250) next = now;          // too far behind: drop time, don't spiral
-  if (ran) sendFrame();
+  if (ran) { sendFrame(); spent.copy += performance.now() - spent.done; }
   keepSave(now);
-  status(now);
-  setTimeout(loop, Math.max(0, next - performance.now()));
+  status(now); report(now);
+  again();
 }
 
 function stop() {

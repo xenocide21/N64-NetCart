@@ -22,6 +22,11 @@ The window shows its version at the bottom of the launcher.
   second. It needs a faster PC.
 - **HD and supersampling are faster**: the graphics card draws one picture while the
   emulator works on the next. Before, each waited for the other.
+- **The ares core needs less of the processor**: it skips the console's idle
+  loop, keeps the RSP's translated programs when a game switches between them, and
+  copies the RSP's memory a row at a time. Games run the same.
+- `log.txt` says every 20 seconds where the time goes: emulating, waiting for the
+  graphics card, and handing the picture over.
 - **Pictures no longer pile up in memory** when the window cannot draw for a
   while, which could end a long session with "Array buffer allocation failed".
   The game goes on without them. Earlier versions had this too, but the

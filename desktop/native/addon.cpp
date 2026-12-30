@@ -141,7 +141,7 @@ static auto load(const char* path, u32 picture, bool smooth, u32 speed) -> int {
   // after the options, because each of them sets the second of these
   N::vulkan.internalUpscale = host.picture * (smooth && host.picture > 1 ? 2 : 1);   // up to 8
   N::vulkan.outputUpscale = host.picture;
-  N::vulkan.overlap = host.picture > 1 && !getenv("NETCART_NO_OVERLAP");
+  N::vulkan.overlap = (host.picture > 1 || speed > 1) && !getenv("NETCART_NO_OVERLAP");
   N::cpu.overclock = max(1u, min(4u, speed));
   if(!N::load(host.root, "[Nintendo] Nintendo 64 (NTSC)")) return 0;
   // ares starts Vulkan in the first frame; try it now, so the app can fall back
@@ -185,6 +185,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   case 10: if(!a[0]) host.joy = a[1]; break;
   case 11: if(!a[0]) host.stick[a[1] & 1][a[2] & 1] = a[3]; break;
   case 12: unload(); break;
+  case 14: r = N::vulkan.waited; N::vulkan.waited = 0; break;   // microseconds since the last time
   case 13: host.root->power(true); opx.power(); break;
   case 20: netcart.enabled = a[0]; break;
   case 21: r = netcart.takeEvents(); break;

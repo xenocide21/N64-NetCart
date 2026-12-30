@@ -12,7 +12,7 @@ index 9f4ad1f3..4334d040 100644
  
  auto Cartridge::RTC::running() -> bool {
 diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
-index 41964d49..2a74ecb1 100644
+index 41964d49..272908b4 100644
 --- a/ares/n64/cpu/cpu.cpp
 +++ b/ares/n64/cpu/cpu.cpp
 @@ -76,7 +76,7 @@ auto CPU::stepCount(u64 clocks) -> void {
@@ -52,8 +52,23 @@ index 41964d49..2a74ecb1 100644
  }
  
  auto CPU::setInterruptPending(u32 bit, bool value) -> void {
+@@ -166,10 +174,13 @@ auto CPU::instruction() -> bool {
+         if(timerDelta < 0) timerDelta = 0;
+         s64 queueDelta = queue.timeToNextEvent();
+         if(queueDelta < 0) queueDelta = 0;
+-        s64 capBudget = min<s64>(Accuracy::CPU::JitInterleaving, min(timerDelta, queueDelta));
++        s64 capBudget = min<s64>(Accuracy::CPU::JitInterleaving * overclock, min(timerDelta, queueDelta));
+         jitClockTarget = Thread::clock + capBudget;
+       }
++      auto pc = ipu.pc;
+       block->execute(*this);
++      //a program that waits in "here: b here; nop" for an interrupt: none comes before the target
++      if(block->waits && ipu.pc == pc && Thread::clock < jitClockTarget) Thread::clock = jitClockTarget;
+       return Thread::clock >= jitClockTarget;
+     }
+   }
 diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
-index b51000d9..20af3520 100644
+index b51000d9..52eb6835 100644
 --- a/ares/n64/cpu/cpu.hpp
 +++ b/ares/n64/cpu/cpu.hpp
 @@ -39,7 +39,12 @@ struct CPU : Thread {
@@ -70,8 +85,282 @@ index b51000d9..20af3520 100644
    auto effectiveCount() const -> u64 { return (scc.count + pendingCount()) & CountMask; }
    auto forceSynchronize() -> void;
    auto setInterruptPending(u32 bit, bool value) -> void;
+@@ -1088,6 +1093,7 @@ struct CPU : Thread {
+       u64 vaddrPage = 0;
+       u32 startAddress = 0;
+       u32 endAddress = 0;
++      bool waits = false;
+       u8* sectionDirty = nullptr;
+     };
+ 
+@@ -1118,6 +1124,7 @@ struct CPU : Thread {
+       std::ranges::fill(sections, nullptr);
+       std::ranges::fill(sectionDirty, 0);
+       activeBlock = nullptr;
++      generation++;
+     }
+ 
+     auto isRdramAddress(u32 address) const -> bool {
+@@ -1244,6 +1251,9 @@ struct CPU : Thread {
+     u32 emitFpuFastMxcsr = 0;
+     u32 emitFpuSaveMxcsr = 0;
+     Block* activeBlock = nullptr;
++    struct Recent { Block* block; u64 stateKey; u64 vaddrPage; u32 address; u32 generation; };
++    std::array<Recent, 8192> recents{};
++    u32 generation = 1;
+     bump_allocator allocator;
+     std::vector<u32> emitAliasAddresses;
+     std::vector<SlowPath> slowPaths;
+diff --git a/ares/n64/cpu/recompiler.cpp b/ares/n64/cpu/recompiler.cpp
+index 8158048b..f2f316dc 100644
+--- a/ares/n64/cpu/recompiler.cpp
++++ b/ares/n64/cpu/recompiler.cpp
+@@ -296,6 +296,7 @@ auto CPU::Recompiler::section(u32 address) -> Section* {
+     return section;
+   }
+   if(dirty) {
++    generation++;
+     memory::jitprotect(false);
+     *section = {};
+     memory::jitprotect(true);
+@@ -305,14 +306,19 @@ auto CPU::Recompiler::section(u32 address) -> Section* {
+ }
+ 
+ auto CPU::Recompiler::block(u64 vaddr, u32 address) -> Block* {
++  auto stateKey = computeStateKey();
++  auto vaddrPage = vaddr & ~0xfffull;
++  auto& recent = recents[address >> 2 & recents.size() - 1];  //the same lookup, in one place in memory
++  if(recent.block && recent.address == address && recent.stateKey == stateKey && recent.vaddrPage == vaddrPage
++  && recent.generation == generation && !sectionDirty[sectionIndex(address)]) return recent.block;
++
+   auto section = this->section(address);
+   if(!section) return nullptr;
+ 
+   auto index = blockIndex(address);
+-  auto stateKey = computeStateKey();
+-  auto vaddrPage = vaddr & ~0xfffull;
+   for(auto block = section->blocks[index]; block; block = block->next) {
+     if(block->stateKey == stateKey && block->vaddrPage == vaddrPage) {
++      recent = {block, stateKey, vaddrPage, address, generation};
+       return block;
+     }
+   }
+@@ -859,6 +865,7 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
+   block->vaddrPage = plan.startVaddr & ~0xfffull;
+   block->startAddress = startAddress;
+   block->endAddress = windowEndAddress;
++  block->waits = plan.instructions.size() == 2 && plan.instructions[0].instruction == branchToSelf && plan.instructions[1].instruction == 0;
+   block->sectionDirty = sectionDirty.data() + startSection;
+ 
+   return block;
+diff --git a/ares/n64/n64.hpp b/ares/n64/n64.hpp
+index e493fa3d..df7302df 100644
+--- a/ares/n64/n64.hpp
++++ b/ares/n64/n64.hpp
+@@ -2,6 +2,9 @@
+ //started: 2020-04-28
+ 
+ #define XXH_INLINE_ALL
++#include <array>
++#include <optional>
++#include <unordered_map>
+ #include <xxhash.h>
+ #include <float.h>
+ #include <ares/ares.hpp>
+diff --git a/ares/n64/rsp/dma.cpp b/ares/n64/rsp/dma.cpp
+index d49cbd60..2c217e0e 100644
+--- a/ares/n64/rsp/dma.cpp
++++ b/ares/n64/rsp/dma.cpp
+@@ -21,6 +21,36 @@ auto RSP::dmaTransferStart(Thread& thread) -> void {
+   }
+ }
+ 
++//The usual transfer, all of it inside both memories, a row at once (NetCart Desktop)
++auto RSP::dmaTransferRow() -> bool {
++  u32 size = dma.current.length + 8, dram = dma.current.dramAddress, pbus = dma.current.pbusAddress;
++  if(system.homebrewMode || !rdram.mapIdentity) return false;
++  if(dram + size > rdram.ram.size || pbus + size > 4_KiB) return false;
++  auto local = (dma.current.pbusRegion ? imem.data : dmem.data) + pbus;
++  auto ram = rdram.ram.data + dram;
++  auto move = [&](u8* to, const u8* from) -> void {
++    //DMEM is kept in the console's byte order, the others in the PC's
++    if(dma.current.pbusRegion) { memcpy(to, from, size); return; }
++    for(u32 i = 0; i < size; i += 4) {
++      u32 word;
++      memcpy(&word, from + i, 4);
++      word = bswap32(word);
++      memcpy(to + i, &word, 4);
++    }
++  };
++  if(dma.busy.read) {
++    move(local, ram);
++  } else {
++    move(ram, local);
++    u32 i = 0;
++    for(; i + 16 <= size; i += 16) rdram.hidden.updateWords4(dram + i, (const u32*)(ram + i));
++    for(; i < size; i += 4) rdram.hidden.update<Word>(dram + i, *(const u32*)(ram + i));
++  }
++  dma.current.dramAddress += size;
++  dma.current.pbusAddress += size;
++  return true;
++}
++
+ auto RSP::dmaTransferStep() -> void {
+   if(dma.busy.read) {
+     if constexpr(Accuracy::RSP::Recompiler) {
+@@ -28,7 +58,7 @@ auto RSP::dmaTransferStep() -> void {
+         recompiler.invalidate(dma.current.pbusAddress, dma.current.length + 8);
+       }
+     }
+-    for(u32 i = 0; i <= dma.current.length; i += 8) {
++    if(!dmaTransferRow()) for(u32 i = 0; i <= dma.current.length; i += 8) {
+       if(dma.current.pbusRegion) {
+         u64 data = rdram.ram.read<Dual>(dma.current.dramAddress, RBusDevice::SP_DMA);
+         imem.write<Dual>(dma.current.pbusAddress, data);
+@@ -46,7 +76,7 @@ auto RSP::dmaTransferStep() -> void {
+     }
+   }
+   if(dma.busy.write) {
+-    for(u32 i = 0; i <= dma.current.length; i += 8) {
++    if(!dmaTransferRow()) for(u32 i = 0; i <= dma.current.length; i += 8) {
+       if(dma.current.pbusRegion) {
+         u64 data = imem.read<Dual>(dma.current.pbusAddress);
+         rdram.ram.write<Dual>(dma.current.dramAddress, data, RBusDevice::SP_DMA);
+diff --git a/ares/n64/rsp/recompiler.cpp b/ares/n64/rsp/recompiler.cpp
+index 93fd1c3a..741e83bc 100644
+--- a/ares/n64/rsp/recompiler.cpp
++++ b/ares/n64/rsp/recompiler.cpp
+@@ -287,16 +287,13 @@ auto RSP::Recompiler::block(u12 address) -> Block* {
+   };
+ 
+   if(dirty) {
+-    for(u32 callInstructionPrologue : range(2)) {
+-      u12 pc = 0;
+-      for(u32 n : range(1024)) {
+-        auto& block = context[callInstructionPrologue * 1024 + n];
+-        if(block && (dirty & mask(pc, block->size)) != 0) {
+-          block = nullptr;
+-        }
+-        pc += 4;
+-      }
++    auto program = XXH3_64bits(self.imem.data, self.imem.size);
++    auto found = contexts.find(program);
++    if(found == contexts.end()) {
++      if(contexts.size() >= 64) contexts.clear();
++      found = contexts.emplace(program, Context{}).first;
+     }
++    context = found->second->data();
+     dirty = 0;
+   }
+ 
+@@ -304,6 +301,7 @@ auto RSP::Recompiler::block(u12 address) -> Block* {
+   bool callInstructionPrologue = traceMode;
+   u32 index = contextIndex(address, callInstructionPrologue);
+   if(auto block = context[index]) return block;
++  settle();
+ 
+   auto size = measure(address);
+   auto hashcode = hash(address, size);
+diff --git a/ares/n64/rsp/rsp.cpp b/ares/n64/rsp/rsp.cpp
+index b7436888..9e827fe9 100644
+--- a/ares/n64/rsp/rsp.cpp
++++ b/ares/n64/rsp/rsp.cpp
+@@ -34,7 +34,9 @@ auto RSP::main() -> void {
+   while(Thread::clock < 0) {
+     auto clock = Thread::clock;
+ 
+-    if(status.halted) {
++    if(status.halted && !dma.busy.any() && !system.homebrewMode) {
++      Thread::clock = 0;  //nothing will happen before the CPU goes on
++    } else if(status.halted) {
+       step(128);
+       profile.cycles += 128;
+       profile.haltedCycles += 128;
+@@ -94,8 +96,13 @@ auto RSP::instructionPrologue(u32 instruction) -> void {
+ auto RSP::instructionBranchEpilogue() -> s32 {
+   bool endBlock = branch.state & Branch::EndBlock;
+   if(branch.inDelaySlot()) {
+-    pipeline.stall();
+-    if(branch.pc & 4) pipeline.singleIssue = 1;
++    if(recompiler.enabled) {
++      pipeline.clocks += 3;
++      recompiler.taken = branch.pc & 4 ? 2 : 1;
++    } else {
++      pipeline.stall();
++      if(branch.pc & 4) pipeline.singleIssue = 1;
++    }
+   }
+ 
+   branch.end();
+diff --git a/ares/n64/rsp/rsp.hpp b/ares/n64/rsp/rsp.hpp
+index 3f05ea5e..c3512311 100644
+--- a/ares/n64/rsp/rsp.hpp
++++ b/ares/n64/rsp/rsp.hpp
+@@ -265,6 +265,7 @@ struct RSP : Thread, Memory::RCP<RSP> {
+   auto dmaStep(u32 clocks) -> void;
+   auto dmaTransferStart(Thread& thread) -> void;
+   auto dmaTransferStep() -> void;
++  auto dmaTransferRow() -> bool;
+ 
+   //io.cpp
+   auto readWord(u32 address, Thread& thread) -> u32;
+@@ -614,7 +615,9 @@ struct RSP : Thread, Memory::RCP<RSP> {
+ 
+     struct Block {
+       auto execute(RSP& self) -> void {
+-        self.pipeline = pipeline;  //must be updated first so instructionEpilog() can handle taken branch
++        self.recompiler.ended = this;  //its pipeline is only copied when a new block needs it: see settle()
++        self.recompiler.taken = 0;
++        self.pipeline.clocks = 0;
+         ((void (*)(RSP*, IPU*, VU*))code)(&self, &self.ipu, &self.vpu);
+       }
+ 
+@@ -647,15 +650,26 @@ struct RSP : Thread, Memory::RCP<RSP> {
+     };
+ 
+     auto reset() -> void {
+-      context.fill();
+       blocks.reset();
+-      dirty = 0;
++      contexts.clear();
++      context = contexts[0].emplace(Context{}).data();  //until block() has seen the program
++      dirty = ~0ull;
++      ended = nullptr;
+     }
+ 
+     auto invalidate(u12 address, u12 size = 1) -> void {
+       dirty |= mask(address, size);
+     }
+ 
++    //the pipeline as the last block left it, a taken branch included
++    auto settle() -> void {
++      if(!ended) return;
++      self.pipeline = ended->pipeline;
++      if(taken) self.pipeline.stall();
++      if(taken > 1) self.pipeline.singleIssue = 1;
++      ended = nullptr;
++    }
++
+     auto measure(u12 address) -> u12;
+     auto hash(u12 address, u12 size) -> u64;
+ 
+@@ -683,7 +697,13 @@ struct RSP : Thread, Memory::RCP<RSP> {
+     bool enabled = false;
+     Pipeline pipeline;
+     bump_allocator allocator;
+-    array<Block*[2048]> context;
++    //blocks by address, one table for each program that has been in IMEM: games
++    //switch between a few of them hundreds of times a picture (NetCart Desktop)
++    using Context = std::array<Block*, 2048>;
++    std::unordered_map<u64, std::optional<Context>> contexts;
++    Block** context = nullptr;
++    Block* ended = nullptr;
++    u32 taken = 0;
+     hashset<BlockHashPair> blocks;
+     u64 dirty;
+     u32 slowPathFlushedClocks = 0;
 diff --git a/ares/n64/vulkan/vulkan.cpp b/ares/n64/vulkan/vulkan.cpp
-index 3f463a97..73bf808a 100644
+index 3f463a97..0032fc8f 100644
 --- a/ares/n64/vulkan/vulkan.cpp
 +++ b/ares/n64/vulkan/vulkan.cpp
 @@ -45,6 +45,7 @@ struct Vulkan::Implementation {
@@ -82,28 +371,31 @@ index 3f463a97..73bf808a 100644
  };
  
  auto Vulkan::load(Node::Object) -> bool {
-@@ -134,7 +135,11 @@ auto Vulkan::render() -> bool {
+@@ -134,7 +135,13 @@ auto Vulkan::render() -> bool {
      }
  
      if(::RDP::Op(code) == ::RDP::Op::SyncFull) {
 -      implementation->processor->wait_for_timeline(implementation->processor->signal_timeline());
-+      //above the console's resolution the graphics card may be one picture behind,
-+      //so that it draws while the CPU emulates the next one (NetCart Desktop)
++      //above the console's resolution, and overclocked, the graphics card may be one
++      //picture behind, so that it draws while the CPU emulates the next one (NetCart Desktop)
 +      auto drawn = implementation->processor->signal_timeline();
++      auto began = chrono::microsecond();
 +      implementation->processor->wait_for_timeline(overlap ? implementation->drawn : drawn);
++      waited += chrono::microsecond() - began;
 +      implementation->drawn = drawn;
        rdp.syncFull();
      }
  
 diff --git a/ares/n64/vulkan/vulkan.hpp b/ares/n64/vulkan/vulkan.hpp
-index 12028204..7d77af9a 100644
+index 12028204..7efc5634 100644
 --- a/ares/n64/vulkan/vulkan.hpp
 +++ b/ares/n64/vulkan/vulkan.hpp
-@@ -21,6 +21,7 @@ struct Vulkan {
+@@ -21,6 +21,8 @@ struct Vulkan {
    bool weaveDeinterlacing = false;
    u32  internalUpscale = 1;  //1, 2, 4, 8
    bool supersampleScanout = false;
 +  bool overlap = false;
++  u64  waited = 0;  //microseconds, for the graphics card
    u32  outputUpscale = supersampleScanout ? 1 : internalUpscale;
  };
  
