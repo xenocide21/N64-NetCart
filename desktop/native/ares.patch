@@ -25,7 +25,7 @@ index 9f4ad1f3..4334d040 100644
  
  auto Cartridge::RTC::running() -> bool {
 diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
-index 41964d49..bdf8b462 100644
+index 41964d49..630696d2 100644
 --- a/ares/n64/cpu/cpu.cpp
 +++ b/ares/n64/cpu/cpu.cpp
 @@ -76,7 +76,7 @@ auto CPU::stepCount(u64 clocks) -> void {
@@ -37,12 +37,13 @@ index 41964d49..bdf8b462 100644
    stepCount(clocks);
  }
  
-@@ -87,8 +87,14 @@ auto CPU::synchronize() -> void {
+@@ -87,14 +87,20 @@ auto CPU::synchronize() -> void {
    countClock = 0;
    jitClockTarget = 0;
  
 -   vi.clock -= clocks;
 -   ai.clock -= clocks;
+-  rsp.clock -= clocks;
 +  auto real = clocks;  //video and sound
 +  if(overclock > 1) {
 +    spareClock += clocks;
@@ -51,10 +52,17 @@ index 41964d49..bdf8b462 100644
 +  }
 +   vi.clock -= real;
 +   ai.clock -= real;
-   rsp.clock -= clocks;
++  if(!rsp.worker.wanted) rsp.clock -= clocks;
    rdp.clock -= clocks;
    pif.clock -= clocks;
-@@ -117,7 +123,9 @@ auto CPU::synchronize() -> void {
+   vi.main();
+   ai.main();
+-  rsp.main();
++  if(!rsp.worker.wanted) rsp.main();
+   rdp.main();
+   pif.main();
+ 
+@@ -117,7 +123,11 @@ auto CPU::synchronize() -> void {
      }
    });
  
@@ -62,10 +70,12 @@ index 41964d49..bdf8b462 100644
 +  auto pending = clocks - counted;
 +  if(overclock > 1) countClock -= pending % (2 * overclock);  //for the next time, or the timer would fall behind
 +  stepCount(pending / (2 * overclock));
++
++  if(rsp.worker.wanted) rsp.keepUp(clocks);
  }
  
  auto CPU::setInterruptPending(u32 bit, bool value) -> void {
-@@ -166,10 +174,13 @@ auto CPU::instruction() -> bool {
+@@ -166,10 +176,13 @@ auto CPU::instruction() -> bool {
          if(timerDelta < 0) timerDelta = 0;
          s64 queueDelta = queue.timeToNextEvent();
          if(queueDelta < 0) queueDelta = 0;
@@ -80,7 +90,7 @@ index 41964d49..bdf8b462 100644
        return Thread::clock >= jitClockTarget;
      }
    }
-@@ -228,8 +239,8 @@ auto CPU::power(bool reset) -> void {
+@@ -228,8 +241,8 @@ auto CPU::power(bool reset) -> void {
    context.setMode();
  
    if constexpr(Accuracy::CPU::Recompiler) {
@@ -185,20 +195,121 @@ index 8158048b..e2deb585 100644
    block->sectionDirty = sectionDirty.data() + startSection;
  
    return block;
+diff --git a/ares/n64/memory/bus.hpp b/ares/n64/memory/bus.hpp
+index 36730820..7cf6e748 100644
+--- a/ares/n64/memory/bus.hpp
++++ b/ares/n64/memory/bus.hpp
+@@ -4,6 +4,7 @@ inline auto Bus::read(u32 address, Thread& thread, RBusDevice device) -> u64 {
+ 
+   if(address <= 0x03ff'ffff) return mi.readRdram<Size>(address, device, thread);
+   if(Size == Dual)           return freezeDualRead(address), 0;
++  if(address <= 0x043f'ffff) rsp.hold();
+   if(address <= 0x0407'ffff) return rsp.read<Size>(address, thread);
+   if(address <= 0x040b'ffff) return rsp.status.read<Size>(address, thread);
+   if(address <= 0x040f'ffff) return freezeUnmapped(address), 0;
+@@ -48,6 +49,7 @@ inline auto Bus::write(u32 address, u64 data, Thread& thread, RBusDevice device)
+   }
+ 
+   if(address <= 0x03ff'ffff) return mi.writeRdram<Size>(address, data, device, thread);
++  if(address <= 0x044f'ffff) rsp.hold();
+   if(address <= 0x0407'ffff) return rsp.write<Size>(address, data, thread);
+   if(address <= 0x040b'ffff) return rsp.status.write<Size>(address, data, thread);
+   if(address <= 0x040f'ffff) return freezeUnmapped(address);
+diff --git a/ares/n64/mi/mi.cpp b/ares/n64/mi/mi.cpp
+index 5c2421cc..290d649d 100644
+--- a/ares/n64/mi/mi.cpp
++++ b/ares/n64/mi/mi.cpp
+@@ -19,6 +19,8 @@ auto MI::unload() -> void {
+ }
+ 
+ auto MI::raise(IRQ source) -> void {
++  //from the RSP's own thread, for later (see rsp.hpp); the CPU holds it before it changes these
++  if(rsp.threaded() && (source == IRQ::SP || source == IRQ::DP)) return rsp.postInterrupt(source == IRQ::DP, 1);
+   debugger.interrupt((u32)source);
+   switch(source) {
+   case IRQ::SP: irq.sp.line = 1; break;
+@@ -32,6 +34,8 @@ auto MI::raise(IRQ source) -> void {
+ }
+ 
+ auto MI::lower(IRQ source) -> void {
++  //from the RSP's own thread, for later (see rsp.hpp); the CPU holds it before it changes these
++  if(rsp.threaded() && (source == IRQ::SP || source == IRQ::DP)) return rsp.postInterrupt(source == IRQ::DP, 0);
+   switch(source) {
+   case IRQ::SP: irq.sp.line = 0; break;
+   case IRQ::SI: irq.si.line = 0; break;
+@@ -43,6 +47,12 @@ auto MI::lower(IRQ source) -> void {
+   poll();
+ }
+ 
++auto MI::setLine(IRQ source, bool line) -> void {
++  if(source == IRQ::SP) irq.sp.line = line;
++  if(source == IRQ::DP) irq.dp.line = line;
++  poll();
++}
++
+ auto MI::poll() -> void {
+   bool line = 0;
+   line |= irq.sp.line & irq.sp.mask;
+diff --git a/ares/n64/mi/mi.hpp b/ares/n64/mi/mi.hpp
+index 10c613ba..f49a3a8e 100644
+--- a/ares/n64/mi/mi.hpp
++++ b/ares/n64/mi/mi.hpp
+@@ -21,6 +21,7 @@ struct MI : Memory::RCP<MI> {
+ 
+   enum class IRQ : u32 { SP, SI, AI, VI, PI, DP };
+   auto raise(IRQ) -> void;
++  auto setLine(IRQ, bool line) -> void;
+   auto lower(IRQ) -> void;
+   auto poll() -> void;
+ 
 diff --git a/ares/n64/n64.hpp b/ares/n64/n64.hpp
-index e493fa3d..df7302df 100644
+index e493fa3d..e4954a41 100644
 --- a/ares/n64/n64.hpp
 +++ b/ares/n64/n64.hpp
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,11 @@
  //started: 2020-04-28
  
  #define XXH_INLINE_ALL
 +#include <array>
++#include <atomic>
++#include <thread>
 +#include <optional>
 +#include <unordered_map>
  #include <xxhash.h>
  #include <float.h>
  #include <ares/ares.hpp>
+diff --git a/ares/n64/rdp/io.cpp b/ares/n64/rdp/io.cpp
+index 58b63c05..0326ef18 100644
+--- a/ares/n64/rdp/io.cpp
++++ b/ares/n64/rdp/io.cpp
+@@ -1,3 +1,8 @@
++//with a thread of its own, the RSP counts from power-on
++static auto clockOf(Thread& thread) -> s64 {
++  return thread.clock - (&thread == &rsp && rsp.worker.started ? rsp.worker.now : 0);
++}
++
+ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
+   address = (address & 0x1f) >> 2;
+   n32 data;
+@@ -38,8 +43,7 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
+ 
+   if(address == 4) {
+     //DPC_CLOCK
+-    data.bit(0,23) = command.clock - (Thread::clock - thread.clock) / 3;
+-    cpu.forceSynchronize();
++    data.bit(0,23) = command.clock - (Thread::clock - clockOf(thread)) / 3;
+     if(&thread == &cpu) cpu.forceSynchronize();
+   }
+ 
+@@ -101,7 +105,7 @@ auto RDP::writeWord(u32 address, u32 data_, Thread& thread) -> void {
+     if(data.bit(6) && !command.crashed) command.tmemBusy = 0;
+     if(data.bit(7) && !command.crashed) command.pipeBusy = 0;
+     if(data.bit(8) && !command.crashed) command.bufferBusy = 0;
+-    if(data.bit(9)) command.clock = (Thread::clock - thread.clock) / 3;
++    if(data.bit(9)) command.clock = (Thread::clock - clockOf(thread)) / 3;
+   }
+ 
+   if(address == 4) {
 diff --git a/ares/n64/rsp/dma.cpp b/ares/n64/rsp/dma.cpp
 index d49cbd60..2c217e0e 100644
 --- a/ares/n64/rsp/dma.cpp
@@ -258,6 +369,46 @@ index d49cbd60..2c217e0e 100644
        if(dma.current.pbusRegion) {
          u64 data = imem.read<Dual>(dma.current.pbusAddress);
          rdram.ram.write<Dual>(dma.current.dramAddress, data, RBusDevice::SP_DMA);
+diff --git a/ares/n64/rsp/io.cpp b/ares/n64/rsp/io.cpp
+index 19bf5473..e0a7dde9 100644
+--- a/ares/n64/rsp/io.cpp
++++ b/ares/n64/rsp/io.cpp
+@@ -45,7 +45,7 @@ auto RSP::ioRead(u32 address, Thread &thread) -> u32 {
+     data.bit(12) = status.signal[5];
+     data.bit(13) = status.signal[6];
+     data.bit(14) = status.signal[7];
+-    cpu.forceSynchronize();
++    if(&thread != this) cpu.forceSynchronize();
+   }
+ 
+   if(address == 5) {
+@@ -62,7 +62,7 @@ auto RSP::ioRead(u32 address, Thread &thread) -> u32 {
+     //SP_SEMAPHORE
+     data.bit(0) = status.semaphore;
+     status.semaphore = 1;
+-    cpu.forceSynchronize();
++    if(&thread != this) cpu.forceSynchronize();
+   }
+ 
+   debugger.ioSCC(Read, address, data);
+@@ -144,7 +144,7 @@ auto RSP::ioWrite(u32 address, u32 data_, Thread& thread) -> void {
+     if(data.bit(22) && !data.bit(21)) status.signal[6] = 1;
+     if(data.bit(23) && !data.bit(24)) status.signal[7] = 0;
+     if(data.bit(24) && !data.bit(23)) status.signal[7] = 1;
+-    cpu.forceSynchronize();
++    if(&thread != this) cpu.forceSynchronize();
+   }
+ 
+   if(address == 5) {
+@@ -158,7 +158,7 @@ auto RSP::ioWrite(u32 address, u32 data_, Thread& thread) -> void {
+   if(address == 7) {
+     //SP_SEMAPHORE
+     status.semaphore = 0;
+-    cpu.forceSynchronize();
++    if(&thread != this) cpu.forceSynchronize();
+   }
+ 
+   debugger.ioSCC(Write, address, data);
 diff --git a/ares/n64/rsp/recompiler.cpp b/ares/n64/rsp/recompiler.cpp
 index 93fd1c3a..741e83bc 100644
 --- a/ares/n64/rsp/recompiler.cpp
@@ -294,10 +445,26 @@ index 93fd1c3a..741e83bc 100644
    auto size = measure(address);
    auto hashcode = hash(address, size);
 diff --git a/ares/n64/rsp/rsp.cpp b/ares/n64/rsp/rsp.cpp
-index b7436888..9e827fe9 100644
+index b7436888..ca7b9b4e 100644
 --- a/ares/n64/rsp/rsp.cpp
 +++ b/ares/n64/rsp/rsp.cpp
-@@ -34,7 +34,9 @@ auto RSP::main() -> void {
+@@ -15,6 +15,7 @@ RSP rsp;
+ #include "serialization.cpp"
+ #include "disassembler.cpp"
+ #include "emux.cpp"
++#include "worker.cpp"
+ 
+ auto RSP::load(Node::Object parent) -> void {
+   node = parent->append<Node::Object>("RSP");
+@@ -24,6 +25,7 @@ auto RSP::load(Node::Object parent) -> void {
+ }
+ 
+ auto RSP::unload() -> void {
++  quitWorker();
+   debugger.unload();
+   dmem.reset();
+   imem.reset();
+@@ -34,7 +36,9 @@ auto RSP::main() -> void {
    while(Thread::clock < 0) {
      auto clock = Thread::clock;
  
@@ -308,7 +475,7 @@ index b7436888..9e827fe9 100644
        step(128);
        profile.cycles += 128;
        profile.haltedCycles += 128;
-@@ -94,8 +96,13 @@ auto RSP::instructionPrologue(u32 instruction) -> void {
+@@ -94,8 +98,13 @@ auto RSP::instructionPrologue(u32 instruction) -> void {
  auto RSP::instructionBranchEpilogue() -> s32 {
    bool endBlock = branch.state & Branch::EndBlock;
    if(branch.inDelaySlot()) {
@@ -324,11 +491,62 @@ index b7436888..9e827fe9 100644
    }
  
    branch.end();
+@@ -119,6 +128,7 @@ auto RSP::instructionEpilogue(u32 clocks) -> s32 {
+ }
+ 
+ auto RSP::power(bool reset) -> void {
++  quitWorker();
+   Thread::reset();
+   dmem.fill();
+   imem.fill();
 diff --git a/ares/n64/rsp/rsp.hpp b/ares/n64/rsp/rsp.hpp
-index 3f05ea5e..c3512311 100644
+index 3f05ea5e..436e1239 100644
 --- a/ares/n64/rsp/rsp.hpp
 +++ b/ares/n64/rsp/rsp.hpp
-@@ -265,6 +265,7 @@ struct RSP : Thread, Memory::RCP<RSP> {
+@@ -2,6 +2,42 @@
+ 
+ struct RSP : Thread, Memory::RCP<RSP> {
+   Node::Object node;
++
++  //worker.cpp: a thread of its own for the RSP (NetCart Desktop). It may be up to
++  //Lead clocks ahead of the CPU. Its interrupts carry the time they belong to, and
++  //the CPU gets them then. Before anybody else touches what the RSP uses (its memory
++  //and registers, the RDP's and the MI's, Vulkan), they call hold(): it then stands
++  //still until the CPU's next synchronize(). With the thread, Thread::clock counts
++  //from power-on.
++  struct Worker {
++    static constexpr s64 Lead  = 187'500'000 * 3 / 60 / 4;  //a quarter of a field at three times the speed
++    static constexpr s64 Never = std::numeric_limits<s64>::max();
++    enum : u32 { Awake, WaitsForTime, WaitsForWork };
++    struct Event { s64 time; u32 dp, line; };
++
++    bool wanted  = false;
++    bool started = false;
++    bool held    = false;  //changes only while the thread stands still
++    s64  now     = 0;      //the CPU's clock from power-on
++    Event events[1024];
++    alignas(64) std::atomic<u32> orders{0};   //odd: stand still
++    std::atomic<bool> quit{false};
++    alignas(64) std::atomic<s64> until{0};
++    alignas(64) std::atomic<u32> changes{0};  //of orders and until, to sleep on
++    alignas(64) std::atomic<u32> obeyed{0};
++    alignas(64) std::atomic<s64> time{Never}; //how far it is; Never when there is nothing to do
++    alignas(64) std::atomic<u32> asleep{Awake};
++    alignas(64) std::atomic<u32> put{0};
++    alignas(64) std::atomic<u32> got{0};
++  } worker;
++  auto works() -> bool { return !status.halted || dma.busy.any(); }
++  auto threaded() const -> bool { return worker.started && !worker.held; }
++  auto hold() -> void { if(threaded()) holdWait(); }
++  auto holdWait() -> void;
++  auto keepUp(u32 clocks) -> void;
++  auto quitWorker() -> void;
++  auto workerMain() -> void;
++  auto postInterrupt(u32 dp, u32 line) -> void;
+   struct Writable : public Memory::Writable {
+     RSP& self;
+ 
+@@ -265,6 +301,7 @@ struct RSP : Thread, Memory::RCP<RSP> {
    auto dmaStep(u32 clocks) -> void;
    auto dmaTransferStart(Thread& thread) -> void;
    auto dmaTransferStep() -> void;
@@ -336,7 +554,7 @@ index 3f05ea5e..c3512311 100644
  
    //io.cpp
    auto readWord(u32 address, Thread& thread) -> u32;
-@@ -614,7 +615,9 @@ struct RSP : Thread, Memory::RCP<RSP> {
+@@ -614,7 +651,9 @@ struct RSP : Thread, Memory::RCP<RSP> {
  
      struct Block {
        auto execute(RSP& self) -> void {
@@ -347,7 +565,7 @@ index 3f05ea5e..c3512311 100644
          ((void (*)(RSP*, IPU*, VU*))code)(&self, &self.ipu, &self.vpu);
        }
  
-@@ -647,15 +650,26 @@ struct RSP : Thread, Memory::RCP<RSP> {
+@@ -647,15 +686,26 @@ struct RSP : Thread, Memory::RCP<RSP> {
      };
  
      auto reset() -> void {
@@ -376,7 +594,7 @@ index 3f05ea5e..c3512311 100644
      auto measure(u12 address) -> u12;
      auto hash(u12 address, u12 size) -> u64;
  
-@@ -683,7 +697,13 @@ struct RSP : Thread, Memory::RCP<RSP> {
+@@ -683,7 +733,13 @@ struct RSP : Thread, Memory::RCP<RSP> {
      bool enabled = false;
      Pipeline pipeline;
      bump_allocator allocator;
@@ -391,10 +609,400 @@ index 3f05ea5e..c3512311 100644
      hashset<BlockHashPair> blocks;
      u64 dirty;
      u32 slowPathFlushedClocks = 0;
+diff --git a/ares/n64/rsp/worker.cpp b/ares/n64/rsp/worker.cpp
+new file mode 100644
+index 00000000..c7034ce0
+--- /dev/null
++++ b/ares/n64/rsp/worker.cpp
+@@ -0,0 +1,128 @@
++//see rsp.hpp
++
++static auto spinPause() -> void {
++  #if defined(ARCHITECTURE_AMD64)
++  _mm_pause();
++  #else
++  std::this_thread::yield();
++  #endif
++}
++
++//the RSP's side
++
++auto RSP::workerMain() -> void {
++  auto& w = worker;
++  auto await = [&](u32 kind, u32 changes) -> void {
++    //mostly it goes on within microseconds; between two pictures it sleeps
++    for(u32 n = 0; n < 1000; n++) {
++      if(w.changes.load(std::memory_order_acquire) != changes) return;
++      spinPause();
++    }
++    w.asleep.store(kind);
++    w.changes.wait(changes);
++    w.asleep.store(Worker::Awake);
++  };
++
++  while(!w.quit.load(std::memory_order_acquire)) {
++    auto changes = w.changes.load(std::memory_order_acquire);
++    auto orders = w.orders.load(std::memory_order_acquire);
++    if(orders & 1) {
++      w.obeyed.store(orders, std::memory_order_release);
++      await(Worker::WaitsForWork, changes);
++      continue;
++    }
++    if(!works()) {
++      w.time.store(Worker::Never, std::memory_order_release);
++      await(Worker::WaitsForWork, changes);
++      continue;
++    }
++    if(Thread::clock >= w.until.load(std::memory_order_acquire)) {
++      w.time.store(Thread::clock, std::memory_order_release);
++      await(Worker::WaitsForTime, changes);
++      continue;
++    }
++    for(u32 n = 0; n < 16 && works(); n++) {
++      auto clock = Thread::clock;
++      if(status.halted) step(128);
++      else instruction();
++      dmaStep(Thread::clock - clock);
++    }
++    w.time.store(Thread::clock, std::memory_order_release);
++  }
++  w.obeyed.store(~0u, std::memory_order_release);  //the last thing it does
++}
++
++auto RSP::postInterrupt(u32 dp, u32 line) -> void {
++  auto put = worker.put.load(std::memory_order_relaxed);
++  if(put - worker.got.load(std::memory_order_acquire) >= 1024) return;  //no program raises that many in a few ms
++  worker.events[put & 1023] = {Thread::clock, dp, line};
++  worker.put.store(put + 1, std::memory_order_release);
++}
++
++//the CPU's side
++
++auto RSP::holdWait() -> void {
++  auto& w = worker;
++  auto orders = w.orders.load(std::memory_order_relaxed) + 1;
++  w.orders.store(orders);
++  w.changes.fetch_add(1);
++  if(w.asleep.load()) w.changes.notify_one();
++  for(u32 n = 0; w.obeyed.load(std::memory_order_acquire) != orders; n++) {
++    if(n < 20000) spinPause(); else std::this_thread::yield();
++  }
++  w.held = true;
++  if(!works()) Thread::clock = max(Thread::clock, w.now);  //it has been waiting until now
++}
++
++//clocks have gone by for the CPU
++auto RSP::keepUp(u32 clocks) -> void {
++  auto& w = worker;
++  if(!w.started) {
++    w.started = true;
++    w.held = false;
++    w.quit = false;
++    w.orders = w.obeyed = w.put = w.got = w.asleep = 0;
++    w.now = Thread::clock = 0;
++    w.time = works() ? 0 : Worker::Never;
++    w.until = Worker::Lead;
++    std::thread([this] { workerMain(); }).detach();
++  }
++
++  w.now += clocks;
++  w.until.store(w.now + Worker::Lead);
++  if(w.held) {
++    w.time.store(works() ? Thread::clock : Worker::Never);
++    w.held = false;
++    w.orders.fetch_add(1);
++    w.changes.fetch_add(1);
++    if(w.asleep.load()) w.changes.notify_one();
++  } else {
++    w.changes.fetch_add(1);
++    //no need to wake it for every slice
++    if(w.asleep.load() == Worker::WaitsForTime && w.time.load() < w.now + Worker::Lead / 2) w.changes.notify_one();
++  }
++
++  //it must not fall behind by more than about a slice
++  for(u32 n = 0; w.time.load(std::memory_order_acquire) < w.now - clocks; n++) {
++    if(w.asleep.load()) w.changes.notify_one();
++    if(n < 20000) spinPause(); else std::this_thread::yield();
++  }
++
++  for(auto got = w.got.load(std::memory_order_relaxed); got != w.put.load(std::memory_order_acquire); got++) {
++    auto& event = w.events[got & 1023];
++    if(event.time > w.now) break;
++    mi.setLine(event.dp ? MI::IRQ::DP : MI::IRQ::SP, event.line);
++    w.got.store(got + 1, std::memory_order_release);
++  }
++}
++
++auto RSP::quitWorker() -> void {
++  auto& w = worker;
++  if(!w.started) return;
++  hold();
++  w.quit.store(true);
++  w.changes.fetch_add(1);
++  w.changes.notify_one();
++  while(w.obeyed.load(std::memory_order_acquire) != ~0u) std::this_thread::yield();
++  w.started = false;
++}
+diff --git a/ares/n64/system/system.cpp b/ares/n64/system/system.cpp
+index 25b26ef3..b452e461 100644
+--- a/ares/n64/system/system.cpp
++++ b/ares/n64/system/system.cpp
+@@ -388,6 +388,7 @@ auto System::unload() -> void {
+   if(!node) return;
+   save();
+ 
++  rsp.quitWorker();
+   if(vi.screen) vi.screen->quit(); //stop video thread
+   #if defined(VULKAN)
+   vulkan.unload();
+@@ -429,6 +430,7 @@ auto System::save() -> void {
+ }
+ 
+ auto System::power(bool reset) -> void {
++  rsp.quitWorker();
+   for(auto& setting : node->find<Node::Setting::Setting>()) setting->setLatch();
+ 
+   if(!reset) {
+diff --git a/ares/n64/system/system.hpp b/ares/n64/system/system.hpp
+index 1c6bda60..ff20969d 100644
+--- a/ares/n64/system/system.hpp
++++ b/ares/n64/system/system.hpp
+@@ -39,6 +39,7 @@ private:
+     bool dd = false;
+   } information;
+   
++public:
+   atomic<bool> _vulkanNeedsLoad = false;
+ 
+   auto initDebugHooks() -> void;
+diff --git a/ares/n64/vi/vi.cpp b/ares/n64/vi/vi.cpp
+index 698d02f9..5ba145a5 100644
+--- a/ares/n64/vi/vi.cpp
++++ b/ares/n64/vi/vi.cpp
+@@ -86,8 +86,12 @@ auto VI::main() -> void {
+       }
+ 
+       if(io.vcounter == io.vstart >> 1) {
++        //another picture than before? (An interlaced one moves by a line; NetCart Desktop)
++        if(io.dramAddress > shown + 0x2000 || io.dramAddress + 0x2000 < shown) pictures++, shown = io.dramAddress;
++
+         #if defined(VULKAN)
+         if (vulkan.enable) {
++          rsp.hold();
+           gpuOutputValid = vulkan.scanoutAsync(io.field);
+           vulkan.frame();
+         }
+diff --git a/ares/n64/vi/vi.hpp b/ares/n64/vi/vi.hpp
+index 043e9f2c..b2e8c432 100644
+--- a/ares/n64/vi/vi.hpp
++++ b/ares/n64/vi/vi.hpp
+@@ -72,6 +72,8 @@ struct VI : Thread, Memory::RCP<VI> {
+ 
+ //unserialized:
+   bool refreshed;
++  u32 pictures = 0;  //how many different ones the game has shown (NetCart Desktop)
++  u32 shown = 0;
+ 
+   #if defined(VULKAN)
+   bool gpuOutputValid = false;
+diff --git a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp
+index 5220cbc3..23a8aa0d 100644
+--- a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp
++++ b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp
+@@ -25,6 +25,9 @@
+ #include "rdp_device.hpp"
+ #include "thread_id.hpp"
+ #include <assert.h>
++#if defined(__x86_64__) || defined(_M_X64)
++#include <immintrin.h>
++#endif
+ 
+ namespace RDP
+ {
+@@ -39,7 +42,7 @@ void CommandRing::init(
+ 	processor = processor_;
+ 	ring.resize(count);
+ 	write_count = 0;
+-	read_count = 0;
++	completed_count = 0;
+ #ifdef PARALLEL_RDP_SHADER_DIR
+ 	global_handles = std::move(global_handles_);
+ #endif
+@@ -60,27 +63,53 @@ CommandRing::~CommandRing()
+ 	teardown_thread();
+ }
+ 
+-void CommandRing::drain()
++// NetCart Desktop: one thread writes, one reads, and nobody takes the lock or
++// wakes the other unless it sleeps. (There are thousands of commands a picture.)
++static void pause_thread()
+ {
++#if defined(__x86_64__) || defined(_M_X64)
++	_mm_pause();
++#else
++	std::this_thread::yield();
++#endif
++}
++
++template <typename Ready>
++void CommandRing::wait_for_reader(Ready ready)
++{
++	for (unsigned i = 0; i < 500; i++)
++	{
++		if (ready())
++			return;
++		pause_thread();
++	}
+ 	std::unique_lock<std::mutex> holder{lock};
+-	cond.wait(holder, [this]() {
+-		return write_count == completed_count;
+-	});
++	writer_sleeps = true;
++	cond.wait(holder, ready);
++	writer_sleeps = false;
++}
++
++void CommandRing::drain()
++{
++	wait_for_reader([this]() { return completed_count == write_count; });
+ }
+ 
+ void CommandRing::enqueue_command(unsigned num_words, const uint32_t *words)
+ {
+-	std::unique_lock<std::mutex> holder{lock};
+-	cond.wait(holder, [this, num_words]() {
+-		return write_count + num_words + 1 <= read_count + ring.size();
+-	});
++	uint64_t count = write_count.load(std::memory_order_relaxed);
++	wait_for_reader([this, count, num_words]() { return count + num_words + 1 <= completed_count + ring.size(); });
+ 
+ 	size_t mask = ring.size() - 1;
+-	ring[write_count++ & mask] = num_words;
++	ring[count++ & mask] = num_words;
+ 	for (unsigned i = 0; i < num_words; i++)
+-		ring[write_count++ & mask] = words[i];
++		ring[count++ & mask] = words[i];
+ 
+-	cond.notify_one();
++	write_count = count;
++	if (reader_sleeps)
++	{
++		std::lock_guard<std::mutex> holder{lock};
++		cond.notify_all();
++	}
+ }
+ 
+ void CommandRing::thread_loop()
+@@ -97,27 +126,37 @@ void CommandRing::thread_loop()
+ 	std::vector<uint32_t> tmp_buffer;
+ 	tmp_buffer.reserve(64);
+ 	size_t mask = ring.size() - 1;
++	uint64_t read_count = 0;
+ 
+ 	for (;;)
+ 	{
+ 		bool is_idle = false;
++		auto ready = [this, &read_count]() { return write_count > read_count; };
++		bool has_work = false;
++		for (unsigned i = 0; i < 500 && !(has_work = ready()); i++)
++			pause_thread();
++		if (!has_work)
+ 		{
+ 			std::unique_lock<std::mutex> holder{lock};
+-			if (cond.wait_for(holder, std::chrono::microseconds(500), [this]() { return write_count > read_count; }))
+-			{
+-				uint32_t num_words = ring[read_count++ & mask];
+-				tmp_buffer.resize(num_words);
+-				for (uint32_t i = 0; i < num_words; i++)
+-					tmp_buffer[i] = ring[read_count++ & mask];
+-			}
+-			else
+-			{
+-				// If we don't receive commands at a steady pace,
+-				// notify rendering thread that we should probably kick some work.
+-				tmp_buffer.resize(1);
+-				tmp_buffer[0] = uint32_t(Op::MetaIdle) << 24;
+-				is_idle = true;
+-			}
++			reader_sleeps = true;
++			has_work = cond.wait_for(holder, std::chrono::microseconds(500), ready);
++			reader_sleeps = false;
++		}
++
++		if (has_work)
++		{
++			uint32_t num_words = ring[read_count++ & mask];
++			tmp_buffer.resize(num_words);
++			for (uint32_t i = 0; i < num_words; i++)
++				tmp_buffer[i] = ring[read_count++ & mask];
++		}
++		else
++		{
++			// If we don't receive commands at a steady pace,
++			// notify rendering thread that we should probably kick some work.
++			tmp_buffer.resize(1);
++			tmp_buffer[0] = uint32_t(Op::MetaIdle) << 24;
++			is_idle = true;
+ 		}
+ 
+ 		if (tmp_buffer.empty())
+@@ -126,9 +165,12 @@ void CommandRing::thread_loop()
+ 		processor->enqueue_command_direct(tmp_buffer.size(), tmp_buffer.data());
+ 		if (!is_idle)
+ 		{
+-			std::lock_guard<std::mutex> holder{lock};
+ 			completed_count = read_count;
+-			cond.notify_one();
++			if (writer_sleeps)
++			{
++				std::lock_guard<std::mutex> holder{lock};
++				cond.notify_all();
++			}
+ 		}
+ 	}
+ }
+diff --git a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp
+index c74c43d0..7b3e07d2 100644
+--- a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp
++++ b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp
+@@ -22,6 +22,7 @@
+ 
+ #pragma once
+ 
++#include <atomic>
+ #include <thread>
+ #include <mutex>
+ #include <condition_variable>
+@@ -54,9 +55,13 @@ private:
+ 	std::condition_variable cond;
+ 
+ 	std::vector<uint32_t> ring;
+-	uint64_t write_count = 0;
+-	uint64_t read_count = 0;
+-	uint64_t completed_count = 0;
++	alignas(64) std::atomic<uint64_t> write_count{0};
++	std::atomic<bool> writer_sleeps{false};
++	alignas(64) std::atomic<uint64_t> completed_count{0};
++	std::atomic<bool> reader_sleeps{false};
++
++	template <typename Ready>
++	void wait_for_reader(Ready ready);
+ 
+ 	void thread_loop();
+ 	void teardown_thread();
 diff --git a/ares/n64/vulkan/vulkan.cpp b/ares/n64/vulkan/vulkan.cpp
-index 3f463a97..0032fc8f 100644
+index 3f463a97..f606c1c3 100644
 --- a/ares/n64/vulkan/vulkan.cpp
 +++ b/ares/n64/vulkan/vulkan.cpp
+@@ -12,7 +12,7 @@ struct LoggingInterface : Util::LoggingInterface {
+   auto log(const char* tag, const char* fmt, va_list va) -> bool {
+     char buffer[8192];
+     vsnprintf(buffer, sizeof(buffer), fmt, va);
+-  //print(terminal::color::yellow(tag), buffer);
++  if(getenv("NETCART_VULKAN_LOG")) fprintf(stderr, "%s%s", tag, buffer);
+     return true;
+   }
+ } loggingInterface;
 @@ -45,6 +45,7 @@ struct Vulkan::Implementation {
    std::condition_variable condition;
    u32 scanoutCount = 0;
@@ -417,6 +1025,39 @@ index 3f463a97..0032fc8f 100644
 +      implementation->drawn = drawn;
        rdp.syncFull();
      }
+ 
+@@ -160,6 +167,7 @@ auto Vulkan::writeWord(u32 address, u32 data) -> void {
+ auto Vulkan::scanoutAsync(bool field) -> bool {
+   if(!implementation) return false;
+ 
++  auto began = chrono::microsecond();
+   { //wait until we're done reading in thread before we clobber the readback buffer
+     std::unique_lock<std::mutex> lock{implementation->lock};
+     implementation->condition.wait(lock, [this]() {
+@@ -172,7 +180,7 @@ auto Vulkan::scanoutAsync(bool field) -> bool {
+   //0 steps if scanning out at upscaled resolution.
+   //each downscale step reduces output resolution to [width, height] * max(1, upscale >> downscale_steps)
+   ::RDP::ScanoutOptions options;
+-  options.downscale_steps = supersampleScanout ? 16 : 0;
++  options.downscale_steps = supersampleScanout ? 16 : internalUpscale > outputUpscale ? 1 : 0;
+   options.persist_frame_on_invalid_input = true;  //this is a compatibility hack, but I'm not sure what for ...
+   if(disableVideoInterfaceProcessing) {
+     options.vi = {false, false, true, false, false, false};
+@@ -190,6 +198,7 @@ auto Vulkan::scanoutAsync(bool field) -> bool {
+   if(implementation->scanout.fence) {
+     implementation->scanout.fence->wait();
+   }
++  waited += chrono::microsecond() - began;
+   implementation->processor->scanout_async_buffer(implementation->scanout, options);
+   implementation->scanoutCount++;
+   return true;
+@@ -231,6 +240,7 @@ auto Vulkan::crashed() -> const char* {
+ Vulkan::Implementation::Implementation(u8* data, u32 size) {
+   if(!::Vulkan::Context::init_loader(nullptr)) return;
+   if(!context.init_instance_and_device(nullptr, 0, nullptr, 0, 0)) return;
++  if(context.get_gpu_props().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !getenv("NETCART_SOFTWARE_VULKAN")) return;
+   device.set_context(context);
+   device.init_frame_contexts(3);
  
 diff --git a/ares/n64/vulkan/vulkan.hpp b/ares/n64/vulkan/vulkan.hpp
 index 12028204..7efc5634 100644

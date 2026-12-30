@@ -18,6 +18,11 @@ half the CPU time of the WebAssembly cores.
   graphics card averages it down (a small change to ares, in `build.sh`).
 - `ares.patch` holds the larger changes to ares. `M.speed` (1 to 4) sets
   `cpu.overclock`: the CPU's clock is divided by it for video, sound and COUNT.
+  `rsp.worker` (`rsp/worker.cpp`), on when overclocked and the PC has six processor threads: the RSP runs
+  on a thread of its own, never behind the CPU by more than a slice and at most a quarter of a field ahead.
+  Letting it fall further behind is faster still, but games see a slow RSP and draw less (tried: Street
+  Racer 64 went from 100% to 40% detail). `NETCART_RSP_THREAD=1` or `0` forces it on or off.
+  Whoever touches what the RSP uses from the CPU's thread must call `rsp.hold()` first.
   `vulkan.overlap`, on for every picture above 1 and when overclocked, lets the graphics card be one
   picture behind the CPU. `NETCART_NO_OVERLAP=1` turns that off, to compare.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;

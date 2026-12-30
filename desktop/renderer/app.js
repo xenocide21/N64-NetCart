@@ -349,7 +349,9 @@ function toast(text, ms) {
 
 function showStatus(m) {
   const fpsEl = $("#hud-fps");
-  fpsEl.textContent = settings.showFps ? `${m.fps.toFixed(0)} fps` : "";
+  // with ares: the pictures a second the game really shows, and the emulator's speed
+  const speed = Math.min(100, Math.round(m.fps / m.target * 100));
+  fpsEl.textContent = !settings.showFps ? "" : m.pictures == null ? `${m.fps.toFixed(0)} fps` : `${m.pictures.toFixed(0)} fps, speed ${speed}%`;
   fpsEl.className = m.fps < m.target * 0.9 ? "warn" : "";
   const n = m.net, el = $("#hud-net");
   if (!n) { el.textContent = ""; $("#pause-net").textContent = "Offline"; return; }

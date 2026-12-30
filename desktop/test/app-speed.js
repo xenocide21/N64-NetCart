@@ -23,7 +23,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await win.click('button.go[data-go="offline"]');
   await sleep(+(process.env.WAIT || 15000));
   const out = [];
-  for (let i = 0; i < (+secArg || 20); i++) { await sleep(1000); out.push(parseInt(await win.textContent("#hud-fps"), 10)); }
-  console.log("fps each second:", out.join(" "), " mean", (out.reduce((a, b) => a + b, 0) / out.length).toFixed(1));
+  for (let i = 0; i < (+secArg || 20); i++) { await sleep(1000); out.push((await win.textContent("#hud-fps")).replace(" fps, speed ", "/").replace(" fps", "")); }
+  const mean = (k) => (out.reduce((a, b) => a + (parseFloat(b.split("/")[k]) || 0), 0) / out.length).toFixed(1);
+  console.log("fps (ares: pictures/speed) each second:", out.join(" "), " mean", mean(0), out[0].includes("/") ? mean(1) + "%" : "");
+  if (process.env.SHOT) await win.screenshot({ path: process.env.SHOT });
   await app.close();
 })().catch((e) => { console.error(e); process.exit(1); });

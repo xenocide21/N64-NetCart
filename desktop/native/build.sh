@@ -16,6 +16,7 @@ if [ ! -d ares ]; then git clone --filter=blob:none https://github.com/ares-emul
 if [ ! -d headers/node_modules/node-api-headers ]; then npm install --prefix headers --no-audit --no-fund node-api-headers@1.9.0; fi
 cd ares
 git checkout -q -f "$ARES"
+git clean -q -f -d ares    # files the last patch added
 # a faster console (cpu.overclock), and a graphics card that draws while the CPU goes on (vulkan.overlap)
 git apply --ignore-whitespace "$HERE/ares.patch"
 # the addon starts Vulkan itself, so it can report that there is none

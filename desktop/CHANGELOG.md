@@ -25,7 +25,13 @@ The window shows its version at the bottom of the launcher.
 - **The ares core needs less of the processor**: it skips the console's idle
   loop, keeps the RSP's translated programs when a game switches between them, and
   copies the RSP's memory a row at a time. Games run the same.
+  Overclocked, the RSP runs on a processor thread of its own (on PCs with six or
+  more), and the drawing thread is no longer woken for every graphics command.
   Its store for translated code is four times as big (256 MB of address space).
+- **Every picture is shown when the emulator is a little too slow.** Before, it could
+  then show only one in four, so 95% speed looked like 15 pictures a second.
+- **The fps counter tells more.** With ares it shows how many different pictures the
+  game really shows a second, and the emulator's speed: "60 fps, speed 100%".
 - `log.txt` says every 20 seconds where the time goes: emulating, waiting for the
   graphics card, and handing the picture over.
 - **Pictures no longer pile up in memory** when the window cannot draw for a

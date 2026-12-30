@@ -4,6 +4,7 @@
 #include <n64/n64.hpp>
 #include <mia/mia.hpp>
 #include <mutex>
+#include <thread>
 #include <vector>
 #include <nall/main.hpp>
 #if defined(__APPLE__)
@@ -143,6 +144,9 @@ static auto load(const char* path, u32 picture, bool smooth, u32 speed) -> int {
   N::vulkan.outputUpscale = host.picture;
   N::vulkan.overlap = (host.picture > 1 || speed > 1) && !getenv("NETCART_NO_OVERLAP");
   N::cpu.overclock = max(1u, min(4u, speed));
+  // overclocked, the RSP gets a thread of its own where there are enough
+  auto own = getenv("NETCART_RSP_THREAD");
+  N::rsp.worker.wanted = own ? *own == '1' : speed > 1 && std::thread::hardware_concurrency() >= 6;
   if(!N::load(host.root, "[Nintendo] Nintendo 64 (NTSC)")) return 0;
   // ares starts Vulkan in the first frame; try it now, so the app can fall back
   N::vulkan.load(host.root); N::system._vulkanNeedsLoad = false;
@@ -186,6 +190,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   case 11: if(!a[0]) host.stick[a[1] & 1][a[2] & 1] = a[3]; break;
   case 12: unload(); break;
   case 14: r = N::vulkan.waited; N::vulkan.waited = 0; break;   // microseconds since the last time
+  case 15: r = N::vi.pictures; break;   // how many different pictures the game has shown
   case 13: host.root->power(true); opx.power(); break;
   case 20: netcart.enabled = a[0]; break;
   case 21: r = netcart.takeEvents(); break;

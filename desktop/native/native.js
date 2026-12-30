@@ -15,7 +15,7 @@ module.exports = (file) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-ares-"));
   M.FS = { mkdir() {}, writeFile(name, data) { fs.writeFileSync(path.join(dir, "game.z64"), data); } };
   const ops = { _or_run: 1, _or_fb: 2, _or_fb_w: 3, _or_fb_h: 4, _or_audio: 5, _or_audio_frames: 6, _or_audio_clear: 7,
-    _or_sram: 8, _or_sram_size: 9, _or_set_joy: 10, _or_set_analog: 11, _or_unload: 12, _or_reset: 13, _or_waited: 14,
+    _or_sram: 8, _or_sram_size: 9, _or_set_joy: 10, _or_set_analog: 11, _or_unload: 12, _or_reset: 13, _or_waited: 14, _or_pictures: 15,
     _nc_enable: 20, _nc_events: 21, _nc_get: 22, _nc_set: 23, _nc_tx_take: 24, _nc_rx_put: 25, _nc_rx_clear: 26, _nc_info_write: 27, _nc_param_read: 28,
     _opx_plug: 40, _opx_connect: 41, _opx_disconnect: 42, _opx_report: 43, _opx_publish: 44, _opx_feedback: 45 };
   for (const [k, op] of Object.entries(ops)) M[k] = (a = 0, b = 0, c = 0, d = 0) => call(op, a, b, c, d);

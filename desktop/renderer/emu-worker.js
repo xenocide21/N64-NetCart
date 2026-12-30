@@ -12,6 +12,7 @@ let running = false, paused = false, stopping = false;
 let pad = { mask: 0, ax: 0, ay: 0 };
 let savePath = null, sramSaved = null, lastSramCheck = 0;
 let fps = 60, next = 0, frames = 0, fpsT0 = 0, fpsShown = 0;
+let pictures = 0, picturesSeen = 0;    // new ones handed to the window; the engine's own count
 let netState = null;
 let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-screen
 
@@ -310,6 +311,7 @@ function sendFrame() {
   if (!w || !h) return;
   if (away >= PICTURES) { heldUp = heldUp || performance.now(); return; }
   heldUp = 0;
+  if (M._or_pictures) { const n = M._or_pictures(); if (n !== picturesSeen) { picturesSeen = n; pictures++; } }
   spare = spare.filter((b) => b.byteLength === w * h * 4);   // the picture's size may have changed
   const px = new Uint8ClampedArray(spare.pop() || w * h * 4);
   const at = M._or_fb();                  // asked for once: the native engine copies the picture there on every call
@@ -324,14 +326,15 @@ function sendFrame() {
 
 function status(now) {
   if (now - fpsT0 < 1000) return;
-  fpsShown = frames * 1000 / (now - fpsT0); frames = 0; fpsT0 = now;
+  const shown = M._or_pictures ? pictures * 1000 / (now - fpsT0) : null;
+  fpsShown = frames * 1000 / (now - fpsT0); frames = pictures = 0; fpsT0 = now;
   let net = null;
   if (esp) {
     const r = esp.roster.filter((x) => x && x.present).length;
     net = { connected: medium.connected, full: medium.full, rtt: medium.rtt, state: esp.state, players: r,
             hubPlayers: hub ? hub.nodes.size : null, port: hub ? hub.port : null };
   }
-  post({ type: "status", fps: fpsShown, target: fps, net });
+  post({ type: "status", fps: fpsShown, target: fps, pictures: shown, net });
 }
 
 // where the time goes, every 20 seconds
@@ -357,8 +360,11 @@ function loop() {
   if (!running) return;
   const now = performance.now(), period = 1000 / fps;
   if (paused) { keepSave(now); status(now); spent.since = 0; setTimeout(loop, 50); return; }
+  // Behind time, the native engine still hands over every picture: they cost it next to
+  // nothing, and one in four would look like 15 a second at a speed of 95%.
+  const most = M.native ? 1 : 4;
   let ran = 0;
-  while (now >= next && ran < 4) { runFrame(now); next += period; ran++; }
+  while (now >= next && ran < most) { runFrame(now); next += period; ran++; }
   if (now - next > 250) next = now;          // too far behind: drop time, don't spiral
   if (ran) { sendFrame(); spent.copy += performance.now() - spent.done; }
   keepSave(now);
