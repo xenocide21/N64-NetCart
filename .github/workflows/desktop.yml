@@ -39,7 +39,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         shell: bash
@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -94,12 +94,21 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
           NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
           grep -q "round 2: picture .*drawn" load.txt
+          for p in "2 1280x480" "4 1280x960" "2s 1280x480"; do   # the HD pictures
+            NETCART_PICTURE=${p% *} NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
+            grep -q "round 2: picture ${p#* }, drawn" load.txt
+          done
       - name: Every released game still plays online (ares)
         working-directory: desktop
         run: NETCART_SOFTWARE_VULKAN=1 node test/games.js native/dist/netcart-ares.node
       - name: Install
         working-directory: desktop
         run: npm ci
+      - name: Memory stays flat with the HD picture
+        working-directory: desktop
+        run: |
+          npm install --no-save --no-audit --no-fund playwright
+          node scripts/vendor.js && xvfb-run -a node test/app-memory.js ../tools/naval_net.z64
       - name: Build AppImage and tar.gz
         working-directory: desktop
         run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never
@@ -126,7 +135,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: desktop/native/dist
-          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -136,7 +145,7 @@ jobs:
         if: steps.engine.outputs.cache-hit != 'true'
         with:
           path: desktop/native/dist
-          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: It is for Intel and macOS 12 or older
         run: |
           for f in desktop/native/dist/netcart-ares.node desktop/native/dist/libMoltenVK.dylib; do

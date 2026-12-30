@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -73,7 +73,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: bash desktop/native/build.sh "$(cygpath -u "$RUNNER_TEMP")/engine"
@@ -115,7 +115,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -164,7 +164,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |

@@ -16,12 +16,18 @@ if [ ! -d ares ]; then git clone --filter=blob:none https://github.com/ares-emul
 if [ ! -d headers/node_modules/node-api-headers ]; then npm install --prefix headers --no-audit --no-fund node-api-headers@1.9.0; fi
 cd ares
 git checkout -q -f "$ARES"
+git clean -q -f -d ares    # files the last patch added
+# less work for the processor, and a graphics card that draws while the CPU goes on (vulkan.overlap)
+git apply --ignore-whitespace "$HERE/ares.patch"
 # the addon starts Vulkan itself, so it can report that there is none
 sed -i 's/^  atomic<bool> _vulkanNeedsLoad/public:\n&/' ares/n64/system/system.hpp
 # a Vulkan driver that draws on the CPU (Linux often has Mesa's) is slower than
 # the WebAssembly cores: count it as none, except in tests
 sed -i 's/^  if(!context.init_instance_and_device(.*/&\n  if(context.get_gpu_props().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU \&\& !getenv("NETCART_SOFTWARE_VULKAN")) return;/' ares/n64/vulkan/vulkan.cpp
 grep -q NETCART_SOFTWARE_VULKAN ares/n64/vulkan/vulkan.cpp
+# supersampling: draw finer than the picture that comes out, and average it down on the graphics card
+sed -i 's/supersampleScanout ? 16 : 0;/supersampleScanout ? 16 : internalUpscale > outputUpscale ? 1 : 0;/' ares/n64/vulkan/vulkan.cpp
+grep -q "internalUpscale > outputUpscale" ares/n64/vulkan/vulkan.cpp
 # NETCART_VULKAN_LOG=1: what the renderer has to say about the graphics card
 sed -i 's|^  //print(terminal::color::yellow(tag), buffer);|  if(getenv("NETCART_VULKAN_LOG")) fprintf(stderr, "%s%s", tag, buffer);|' ares/n64/vulkan/vulkan.cpp
 grep -q NETCART_VULKAN_LOG ares/n64/vulkan/vulkan.cpp

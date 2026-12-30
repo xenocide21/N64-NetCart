@@ -12,11 +12,19 @@ let running = false, paused = false, stopping = false;
 let pad = { mask: 0, ax: 0, ay: 0 };
 let savePath = null, sramSaved = null, lastSramCheck = 0;
 let fps = 60, next = 0, frames = 0, fpsT0 = 0, fpsShown = 0;
+let pictures = 0, picturesSeen = 0;    // new ones handed to the window; the engine's own count
 let netState = null;
 let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-screen
 
+// Pictures go to the window in at most three buffers, which it sends back once
+// it is done with them. When the window is held up, the game goes on without
+// new pictures; before, they piled up, at 4x about 300 MB every second.
+const PICTURES = 3;
+let away = 0, spare = [], heldUp = 0;      // heldUp: since when all were away, or 0
+
 const post = (m, t) => self.postMessage(m, t || []);
 const log = (text) => post({ type: "log", text });
+const spent = { run: 0, copy: 0, fields: 0, since: 0 };        // milliseconds, for log.txt
 let coreSaid = "";         // its last words, to say why a ROM was refused
 const said = (t) => { coreSaid = String(t).replace(/^\[core\] /, "").trim(); log("core: " + t); };
 
@@ -76,6 +84,7 @@ self.onmessage = (e) => {
   try {
     if (m.type === "start") start(m).catch(fail);
     else if (m.type === "input") { pad = m; padsNew = true; }
+    else if (m.type === "picture-back") { away--; spare.push(m.buffer); }
     else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (paused && opx) post({ type: "rumble-stop" }); }
     else if (m.type === "reset") { if (M) M._or_reset(); }
     else if (m.type === "stop") stop();
@@ -89,14 +98,16 @@ function fail(err) {
 
 // ares, the native engine, where there is one (it needs Vulkan). Null: play on
 // the WebAssembly cores (Mupen64Plus). NETCART_CORE=threaded or compat skips it.
-async function bootAres(paths, rom) {
+async function bootAres(paths, rom, picture) {
   if (!paths.native || process.env.NETCART_CORE || !fs.existsSync(paths.native)) return null;
   try {
-    const core = await boot(paths, false, rom, {}, null, true);
-    if (core) { log("emulator: native engine"); post({ type: "core", name: "native" }); }
+    const core = await boot(paths, false, rom, {}, null, true, picture);
+    if (core) { log(`emulator: native engine, picture ${picture}`); post({ type: "core", name: "native", picture }); }
     return core;
   } catch (e) { log(`emulator: native engine did not start (${e && e.message})`); return null; }
 }
+
+const simpler = (picture) => (/s$/.test(picture) ? picture.slice(0, -1) : picture === "1" ? null : "1");
 
 // m.core, the player's choice: "ares", "mupen", or "auto" (ares for homebrew,
 // Mupen64Plus for commercial games).
@@ -109,7 +120,12 @@ async function start(m) {
   log(`renderer: canvas ${!!m.glCanvas}, libdragon ROM ${isLibdragon(rom)}, WebGL 2 ${webgl2()}`);
   const ares = m.core === "ares" || (m.core !== "mupen" && isLibdragon(rom));
   if (ares && !m.aresWorks) log("emulator: native engine does not work here");
-  if (ares && !m.compat && m.aresWorks) M = await bootAres(paths, rom);
+  if (ares && !m.compat && m.aresWorks) {
+    // what this graphics card cannot do is left out: supersampling first, then HD
+    for (let p = m.picture; !M && p; p = simpler(p)) M = await bootAres(paths, rom, p);
+    if (M && M.picture !== m.wantedPicture) note = M.picture === "1" ? "The HD picture did not start with this graphics card. Playing with the original one."
+      : "Supersampling did not start with this graphics card. Playing in HD without it.";
+  }
   if (!M && m.core === "ares" && !m.compat) {
     note = paths.native && fs.existsSync(paths.native) ? (process.platform === "darwin" ? "ares could not start on this Mac (it needs graphics with Metal)." : "ares could not start on this PC (it needs Vulkan).") : "This version comes without ares.";
     note += " Playing on Mupen64Plus.";
@@ -152,8 +168,9 @@ async function start(m) {
 }
 
 // Loads a core and the ROM on it; null when the core refuses the ROM.
-async function boot(paths, compat, rom, vars, glCanvas, native) {
+async function boot(paths, compat, rom, vars, glCanvas, native, picture) {
   const core = native ? require(path.join(path.dirname(paths.native), "native.js"))(paths.native) : await loadCore(paths, compat);
+  if (native) core.picture = picture;
   if (glCanvas) core.specialHTMLTargets["#screen"] = glCanvas;   // the canvas Orion's frontend draws on
   for (const d of ["/system", "/saves", "/rom"]) try { core.FS.mkdir(d); } catch (e) {}
   core._or_init();
@@ -272,11 +289,13 @@ function runFrame(now) {
     if (padsNew && pad.pads) { opx.setPads(pad.pads, now); padsNew = false; }
     opx.publish();
   }
+  const began = performance.now();
   M._or_run();
+  spent.done = performance.now(); spent.run += spent.done - began; spent.fields++;
   freshHeap();
   if (opx) for (const f of opx.feedback()) post({ type: "rumble", ...f });
   const n = M._or_audio_frames();
-  if (n > 0) {
+  if (n > 0 && !(heldUp && now - heldUp > 1000)) {   // nor does sound pile up
     const a = new Int16Array(n * 2);
     a.set(new Int16Array(M.HEAPU8.buffer, M._or_audio(), n * 2));
     post({ type: "audio", samples: a }, [a.buffer]);
@@ -290,36 +309,67 @@ function sendFrame() {
   if (hw) return;                         // GLideN64 has drawn on #gl-screen already
   const w = M._or_fb_w(), h = M._or_fb_h();
   if (!w || !h) return;
-  const px = new Uint8ClampedArray(w * h * 4);
-  px.set(M.HEAPU8.subarray(M._or_fb(), M._or_fb() + w * h * 4));
-  const u = new Uint32Array(px.buffer);
-  for (let i = 0; i < u.length; i++) u[i] |= 0xff000000;     // opaque
+  if (away >= PICTURES) { heldUp = heldUp || performance.now(); return; }
+  heldUp = 0;
+  if (M._or_pictures) { const n = M._or_pictures(); if (n !== picturesSeen) { picturesSeen = n; pictures++; } }
+  spare = spare.filter((b) => b.byteLength === w * h * 4);   // the picture's size may have changed
+  const px = new Uint8ClampedArray(spare.pop() || w * h * 4);
+  const at = M._or_fb();                  // asked for once: the native engine copies the picture there on every call
+  px.set(M.HEAPU8.subarray(at, at + w * h * 4));
+  if (!M.native) {                        // the native engine's is opaque already
+    const u = new Uint32Array(px.buffer);
+    for (let i = 0; i < u.length; i++) u[i] |= 0xff000000;
+  }
+  away++;
   post({ type: "frame", w, h, data: px }, [px.buffer]);
 }
 
 function status(now) {
   if (now - fpsT0 < 1000) return;
-  fpsShown = frames * 1000 / (now - fpsT0); frames = 0; fpsT0 = now;
+  const shown = M._or_pictures ? pictures * 1000 / (now - fpsT0) : null;
+  fpsShown = frames * 1000 / (now - fpsT0); frames = pictures = 0; fpsT0 = now;
   let net = null;
   if (esp) {
     const r = esp.roster.filter((x) => x && x.present).length;
     net = { connected: medium.connected, full: medium.full, rtt: medium.rtt, state: esp.state, players: r,
             hubPlayers: hub ? hub.nodes.size : null, port: hub ? hub.port : null };
   }
-  post({ type: "status", fps: fpsShown, target: fps, net });
+  post({ type: "status", fps: fpsShown, target: fps, pictures: shown, net });
+}
+
+// where the time goes, every 20 seconds
+function report(now) {
+  if (spent.since && now - spent.since < 20000) return;
+  if (spent.since && spent.fields) {
+    const each = (ms) => (ms / spent.fields).toFixed(1);
+    log(`speed: ${(spent.fields * 1000 / (now - spent.since)).toFixed(1)} fps, a field takes ${each(spent.run)} ms to emulate${M._or_waited ? ` (${each(M._or_waited() / 1000)} of them waiting for the graphics card)` : ""} and ${each(spent.copy)} ms to hand over`);
+  } else if (M._or_waited) M._or_waited();
+  spent.run = spent.copy = spent.fields = 0; spent.since = now;
+}
+
+// A timer never waits for less than 4 ms here. What is shorter goes by way of a
+// message, which also lets the others in between.
+const soon = new MessageChannel();
+soon.port1.onmessage = () => { if (performance.now() >= next || !running || paused) loop(); else soon.port2.postMessage(0); };
+function again() {
+  const wait = next - performance.now();
+  if (wait < 4.5) soon.port2.postMessage(0); else setTimeout(loop, wait);
 }
 
 function loop() {
   if (!running) return;
   const now = performance.now(), period = 1000 / fps;
-  if (paused) { keepSave(now); status(now); setTimeout(loop, 50); return; }
+  if (paused) { keepSave(now); status(now); spent.since = 0; setTimeout(loop, 50); return; }
+  // Behind time, the native engine still hands over every picture: they cost it next to
+  // nothing, and one in four would look like 15 a second at a speed of 95%.
+  const most = M.native ? 1 : 4;
   let ran = 0;
-  while (now >= next && ran < 4) { runFrame(now); next += period; ran++; }
+  while (now >= next && ran < most) { runFrame(now); next += period; ran++; }
   if (now - next > 250) next = now;          // too far behind: drop time, don't spiral
-  if (ran) sendFrame();
+  if (ran) { sendFrame(); spent.copy += performance.now() - spent.done; }
   keepSave(now);
-  status(now);
-  setTimeout(loop, Math.max(0, next - performance.now()));
+  status(now); report(now);
+  again();
 }
 
 function stop() {

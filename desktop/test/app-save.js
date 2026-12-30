@@ -2,6 +2,7 @@
 // has loaded the game, run it and had its window closed; twice over.
 //   xvfb-run -a node test/app-save.js <rom> <save.srm> [seconds]
 // The ROM must not write its save by itself while it stands at the title.
+// PICTURE=2, 4, 2s or 4s plays with the HD picture (ares only).
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -16,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const srm = path.join(dir, "saves", path.basename(ROM).replace(/\.[^.]+$/, "") + ".srm");
   fs.mkdirSync(path.dirname(srm));
   fs.writeFileSync(srm, SAVE);
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, showFps: true, mode: "offline" }));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, showFps: true, mode: "offline", picture: process.env.PICTURE || "1" }));
   let ok = true;
   for (let round = 1; round <= 2; round++) {
     const app = await electron.launch({

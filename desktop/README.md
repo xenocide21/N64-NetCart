@@ -188,6 +188,26 @@ The launcher's **Emulator core** choice:
 Both use the same save files and the same NetCart online play, and players on
 different cores can play together. The pause menu shows which core is running.
 
+### HD picture
+
+The launcher's **Picture** choice, for the ares core only:
+
+- **Original** (the default): as a real N64 draws it, 320 x 240 in most games.
+- **HD (2x)** and **HD (4x)**: the graphics card draws the 3D with two or four
+  times the lines and columns. At 4x most games get 1280 x 960. Textures, text and
+  other 2D artwork keep the N64's detail.
+
+- **Supersampling, medium**: drawn at 4x and averaged down to 2x, for medium
+  graphics cards.
+- **Supersampling, high**: drawn at 8x and averaged down to 4x, for high-end ones.
+  Edges are smooth, and distant signs and road lines flicker less.
+
+The game still gets the original picture in the console's memory, so its saves,
+its speed inside and online play are the same, and players with different settings
+can play together. HD costs graphics card time: if the fps counter turns yellow,
+choose a lighter one. What a graphics card cannot start is left out, supersampling
+first, then HD, and the app says so. `NETCART_PICTURE=2`, `4`, `2s` or `4s` sets it for the tests that run without the window.
+
 Mupen64Plus has two renderers, picked for each ROM:
 
 - **libdragon homebrew** (Naval Combat Operations, Street Racer 64, DamN64 and
@@ -323,6 +343,7 @@ xvfb-run -a node test/app-save.js <ROM> <save.srm>  # a save survives loading, p
 xvfb-run -a node test/app-speed.js <ROM> [seconds]  # the frame rate over a while
 node test/native-load.js native/dist/netcart-ares.node <ROM>   # the ares core loads, keeps a save, draws and unloads
 node test/games.js <core>                           # every released NetCart game plays online: once for each core (its first lines say how)
+xvfb-run -a node test/app-memory.js <ROM>           # memory stays flat at 4x: in sight, minimized and with the window stuck
 node test/audio-slow.js                             # the sound stays whole below full speed
 ```
 

@@ -24,6 +24,7 @@ struct Host : ares::Platform {
   ares::Node::Audio::Stream stream;
   std::mutex lock;
   std::vector<u32> shown; u32 w = 0, h = 0;
+  u32 picture = 1;  // drawn at 1, 2 or 4 times the console's resolution
   u32 joy = 0; s16 stick[2][2] = {};
   u32 audioFrames = 0;
 
@@ -38,6 +39,20 @@ struct Host : ares::Platform {
   auto status(string_view message) -> void override { fprintf(stderr, "ares: %s\n", string{message}.data()); }
   auto video(ares::Node::Video::Screen, const u32* data, u32 pitch, u32 width, u32 height) -> void override {
     std::lock_guard<std::mutex> guard(lock);
+    // The console's video output has twice the columns most games draw. At 4 times
+    // that is 2560 of them: hand on the mean of each pair, half as much to copy.
+    if(picture == 4) {
+      width /= 2;
+      shown.resize(width * height); w = width; h = height;
+      for(u32 y = 0; y < height; y++) {
+        const u32* in = data + y * (pitch / 4); u32* out = shown.data() + y * width;
+        for(u32 x = 0; x < width; x++) {
+          u32 a = in[x * 2], b = in[x * 2 + 1], c = (a & b) + ((a ^ b) >> 1 & 0x7f7f7f);
+          out[x] = 0xff000000 | (c & 0xff) << 16 | (c & 0xff00) | (c >> 16 & 0xff);
+        }
+      }
+      return;
+    }
     shown.resize(width * height); w = width; h = height;
     for(u32 y = 0; y < height; y++) for(u32 x = 0; x < width; x++) {
       u32 c = data[y * pitch / 4 + x];
@@ -106,8 +121,9 @@ static auto unload() -> void {
 }
 
 // 1: running; 0: the ROM was refused; -1: no usable Vulkan
-static auto load(const char* path) -> int {
+static auto load(const char* path, u32 picture, bool smooth) -> int {
   unload();
+  host.picture = picture == 2 || picture == 4 ? picture : 1;
   ares::platform = &host;
   mia::setHomeLocation([] { return string{}; });
   mia::construct();
@@ -115,7 +131,6 @@ static auto load(const char* path) -> int {
   if(!(host.game->load(string{path}) == successful)) return 0;
   host.system = mia::System::create("Nintendo 64");
   if(!(host.system->load("") == successful)) return 0;
-  N::option("Quality", "SD");
   N::option("Supersampling", "false");
   N::option("Enable GPU acceleration", "true");
   N::option("Disable Video Interface Processing", "false");
@@ -123,6 +138,10 @@ static auto load(const char* path) -> int {
   N::option("Homebrew Mode", "false");
   N::option("Recompiler", "true");
   N::option("Expansion Pak", "true");
+  // after the options, because each of them sets the second of these
+  N::vulkan.internalUpscale = host.picture * (smooth && host.picture > 1 ? 2 : 1);   // up to 8
+  N::vulkan.outputUpscale = host.picture;
+  N::vulkan.overlap = host.picture > 1 && !getenv("NETCART_NO_OVERLAP");
   if(!N::load(host.root, "[Nintendo] Nintendo 64 (NTSC)")) return 0;
   // ares starts Vulkan in the first frame; try it now, so the app can fall back
   N::vulkan.load(host.root); N::system._vulkanNeedsLoad = false;
@@ -146,7 +165,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   double r = 0;
   if(op != 0 && !host.root) op = -1;
   switch(op) {
-  case 0: r = load((char*)heap + a[0]); break;
+  case 0: r = load((char*)heap + a[0], a[1], a[2]); break;
   case 1: {
     host.audioFrames = min(host.audioFrames, 0x70000u);
     saveIn();
@@ -165,6 +184,8 @@ static napi_value call(napi_env env, napi_callback_info info) {
   case 10: if(!a[0]) host.joy = a[1]; break;
   case 11: if(!a[0]) host.stick[a[1] & 1][a[2] & 1] = a[3]; break;
   case 12: unload(); break;
+  case 14: r = N::vulkan.waited; N::vulkan.waited = 0; break;   // microseconds since the last time
+  case 15: r = N::vi.pictures; break;   // how many different pictures the game has shown
   case 13: host.root->power(true); opx.power(); break;
   case 20: netcart.enabled = a[0]; break;
   case 21: r = netcart.takeEvents(); break;

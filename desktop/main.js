@@ -3,7 +3,7 @@
 // network all run in a worker inside the window (renderer/emu-worker.js).
 "use strict";
 const { lookup } = require("./opx/controllers");
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu, powerMonitor, shell } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os"), { execFile } = require("child_process");
 
 // The threaded emulator core shares its memory between threads, which needs
@@ -30,7 +30,7 @@ if (/-test/.test(app.getVersion()) && !process.env.NETCART_USER_DATA) {
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
   rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
-  core: "auto", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
+  core: "auto", picture: "1", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
 };
 
 function loadSettings() {
@@ -107,7 +107,7 @@ async function listRoms(dir) {
 }
 
 // What happened since the app started, for reports: log.txt next to settings.json
-const logLine = (text) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "log.txt"), text + "\n"); } catch (e) {} };
+const logLine = (text) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "log.txt"), `${new Date().toLocaleTimeString("en-GB")} ${text}\n`); } catch (e) {} };
 function startLog() {
   try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.rmSync(path.join(app.getPath("userData"), "log.txt"), { force: true }); } catch (e) {}
   logLine(`NetCart Desktop ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.getSystemVersion()} ${process.arch}`);
@@ -162,20 +162,21 @@ ipcMain.handle("app:paths", () => {
 });
 // Macs: does the native engine get along with this one's graphics? A trial in
 // another process (native/try.js) says. Answers true or false, or what a yes
-// holds for (the window keeps that: known), so it is asked once per version.
-let aresTrial = null;
-ipcMain.handle("engine:works", (e, native, rom, known) => {
+// holds for (the window keeps that: known), so it is asked once per version and
+// picture setting.
+const aresTrials = {};
+ipcMain.handle("engine:works", (e, native, rom, known, picture) => {
   if (process.platform !== "darwin" || !fs.existsSync(native)) return true;
-  const key = `${app.getVersion()} ${os.release()}`;
+  const key = `${app.getVersion()} ${os.release()}${picture === "1" ? "" : ` ${picture}`}`;
   if (known === key) return true;
-  aresTrial = aresTrial || new Promise((done) => {
-    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NETCART_VULKAN_LOG: "1", MVK_CONFIG_LOG_LEVEL: "3" }, timeout: 180000, maxBuffer: 16 << 20 }, (err, out, text) => {
+  aresTrials[key] = aresTrials[key] || new Promise((done) => {
+    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom, picture], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NETCART_VULKAN_LOG: "1", MVK_CONFIG_LOG_LEVEL: "3" }, timeout: 180000, maxBuffer: 16 << 20 }, (err, out, text) => {
       // translating its drawing programs for an old graphics chip can take minutes the first time
-      logLine(`ares trial: ${!err ? "works" : err.killed ? "stopped, it took too long" : `failed, ${err.signal || err.code}`}\n${out}${text}`);
+      logLine(`ares trial, picture ${picture}: ${!err ? "works" : err.killed ? "stopped, it took too long" : `failed, ${err.signal || err.code}`}\n${out}${text}`);
       done(err ? false : key);
     });
   });
-  return aresTrial;
+  return aresTrials[key];
 });
 ipcMain.handle("rom:choose", async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -220,6 +221,7 @@ app.whenReady().then(() => {
     saveSettings({ ...s, rom, romDir: s.romDir || path.dirname(rom) });
   }
   startLog();
+  for (const what of ["suspend", "resume", "lock-screen", "unlock-screen"]) powerMonitor.on(what, () => logLine(`the PC: ${what}`));
   createWindow();
 });
 app.on("window-all-closed", () => app.quit());

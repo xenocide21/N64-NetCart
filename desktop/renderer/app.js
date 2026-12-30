@@ -17,6 +17,13 @@ const CORE_NOTES = {
   ares: "Fastest. Draws on your graphics card and needs Vulkan. Commercial games are not tested on it yet.",
   mupen: "Runs on any PC, but slower with homebrew.",
 };
+const PICTURE_NOTES = {
+  1: "As a real N64 draws it.",
+  2: "Sharper 3D: twice the lines and columns. Needs the ares core and a graphics card.",
+  "2s": "For medium graphics cards: drawn at 4x and averaged down to 2x. Smooth edges, less flicker. Needs the ares core.",
+  4: "Sharpest 3D: 1280 x 960 in most games. Needs the ares core and a good graphics card. If a game slows down, choose 2x.",
+  "4s": "For high-end graphics cards, the best picture: drawn at 8x and averaged down to 4x. Needs the ares core.",
+};
 const CORE_NAMES = { native: "ares", threaded: "Mupen64Plus", "single-threaded": "Mupen64Plus (single-threaded)" };
 const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
 
@@ -41,6 +48,12 @@ async function init() {
   const coreNote = () => { $("#core-note").textContent = CORE_NOTES[settings.core]; };
   coreNote();
   $("#core").addEventListener("change", () => { settings.core = $("#core").value; coreNote(); save({ core: settings.core }); });
+  settings.picture = PICTURE_NOTES[settings.picture] ? String(settings.picture) : "1";
+  $("#picture").value = settings.picture;
+  const pictureNote = () => { $("#picture-note").textContent = settings.picture !== "1" && settings.core === "mupen" ? "Mupen64Plus draws the original picture. Choose ares for HD." : PICTURE_NOTES[settings.picture]; };
+  pictureNote();
+  $("#picture").addEventListener("change", () => { settings.picture = $("#picture").value; pictureNote(); save({ picture: settings.picture }); });
+  $("#core").addEventListener("change", pictureNote);
   if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
   $("#opx").value = settings.opx;
   $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
@@ -201,7 +214,10 @@ async function launch(mode, compat) {
   session = { mode, started: false, opts, compat: !!compat, romName: rom.split(/[\\/]/).pop() };
   // the first time on a Mac: a trial of ares, see engine:works in main.js
   const trying = setTimeout(() => toast("Trying the fast ares core on this Mac. It happens once and can take a few minutes.", 180000), 1500);
-  const aresWorks = settings.core === "mupen" || !!compat || await host.aresWorks(paths.native, rom, settings.aresWorks);
+  let picture = settings.picture;
+  const works = (p) => host.aresWorks(paths.native, rom, settings.aresWorks, p);
+  let aresWorks = settings.core === "mupen" || !!compat || await works(picture);
+  while (!aresWorks && picture !== "1") { picture = /s$/.test(picture) ? picture.slice(0, -1) : "1"; aresWorks = await works(picture); }
   clearTimeout(trying); $("#toast").hidden = true;
   if (typeof aresWorks === "string") await save({ aresWorks });
   worker = new Worker("emu-worker.js");
@@ -213,7 +229,7 @@ async function launch(mode, compat) {
   const glCanvas = newGlCanvas();
   const transfer = [romData];
   if (glCanvas) transfer.push(glCanvas);
-  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, picture, wantedPicture: settings.picture, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
 }
 
 function newGlCanvas() {
@@ -240,9 +256,9 @@ function onWorker(m) {
     break;
   case "core":
     session.core = m.name;
-    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}`;
+    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}${m.picture && m.picture !== "1" ? `, HD picture ${parseInt(m.picture, 10)}x${/s$/.test(m.picture) ? ", supersampled" : ""}` : ""}`;
     // a fast core that shows nothing for 10 s is stuck: play on the
-    // single-threaded core instead
+    // single-threaded core instead (HD has more to prepare: 20 s)
     if (m.name !== "single-threaded") {
       const s = session;
       setTimeout(() => {
@@ -250,13 +266,13 @@ function onWorker(m) {
         endSession();
         toast("The fast emulator core did not start on this PC; using single-threaded Mupen64Plus.", 6000);
         setTimeout(() => launch(s.mode, true), 2000);
-      }, 10000);
+      }, m.picture && m.picture !== "1" ? 20000 : 10000);
     }
     break;
   case "note": toast(m.text, 6000); break;
   case "rumble": if (!paused || session.mode !== "offline") rumble.play(m); break;
   case "rumble-stop": rumble.stop(); break;
-  case "frame": frame = m; session.gotFrame = true; break;
+  case "frame": pictureBack(); frame = m; session.gotFrame = true; break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself
     session.hw = m.hw; if (m.hw) session.gotFrame = true;
@@ -266,6 +282,7 @@ function onWorker(m) {
   case "status": showStatus(m); break;
   case "log": console.log(m.text); break;
   case "error":
+    console.error(`the emulator stopped: ${m.text}`);
     if (session.started) { endSession(); launchError(m.text); }
     else { endSession(); launchError(m.text); }
     break;
@@ -322,7 +339,9 @@ function toast(text, ms) {
 
 function showStatus(m) {
   const fpsEl = $("#hud-fps");
-  fpsEl.textContent = settings.showFps ? `${m.fps.toFixed(0)} fps` : "";
+  // with ares: the pictures a second the game really shows, and the emulator's speed
+  const speed = Math.min(100, Math.round(m.fps / m.target * 100));
+  fpsEl.textContent = !settings.showFps ? "" : m.pictures == null ? `${m.fps.toFixed(0)} fps` : `${m.pictures.toFixed(0)} fps, speed ${speed}%`;
   fpsEl.className = m.fps < m.target * 0.9 ? "warn" : "";
   const n = m.net, el = $("#hud-net");
   if (!n) { el.textContent = ""; $("#pause-net").textContent = "Offline"; return; }
@@ -347,17 +366,22 @@ function fit() {
   for (const c of [canvas, $("#gl-screen")]) { c.style.width = `${Math.floor(w)}px`; c.style.height = `${Math.floor(h)}px`; }
 }
 
-let lastDrawn = null;
+// the emulator uses the picture's memory again
+function pictureBack() {
+  if (frame && worker) worker.postMessage({ type: "picture-back", buffer: frame.data.buffer }, [frame.data.buffer]);
+  frame = null;
+}
+
 function tick() {
   requestAnimationFrame(tick);
   if (!session || !session.started || !worker) return;
   const p = input.read();
   worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay,
     pads: settings.opx === "off" ? null : NetCartInput.readPads(!input.enabled) });
-  if (frame && frame !== lastDrawn) {
+  if (frame) {
     if (canvas.width !== frame.w || canvas.height !== frame.h) { canvas.width = frame.w; canvas.height = frame.h; }
     ctx2d.putImageData(new ImageData(frame.data, frame.w, frame.h), 0, 0);
-    lastDrawn = frame;
+    pictureBack();
   }
 }
 

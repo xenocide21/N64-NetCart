@@ -4,6 +4,37 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.6.0 (2026-12-29)
+
+- **HD picture.** The launcher has a Picture setting: Original (the default, as
+  before), HD (2x) or HD (4x). With the ares core, games' 3D is drawn with two or
+  four times the lines and columns, 1280 x 960 at 4x for most games, so edges and
+  distant signs are clear. Textures and 2D artwork keep the N64's detail. Saves
+  and online play do not change. 4x needs a good graphics card. If the HD picture
+  does not start, the game plays with the original one and says so.
+- **Supersampling** in two levels, also under Picture: medium draws at 4x and
+  averages down to 2x, high draws at 8x and averages down to 4x. Edges are smooth
+  and distant detail flickers less. High is for high-end graphics cards.
+- **HD and supersampling are faster**: the graphics card draws one picture while the
+  emulator works on the next. Before, each waited for the other.
+- **The ares core needs less of the processor**: it skips the console's idle
+  loop, keeps the RSP's translated programs when a game switches between them, and
+  copies the RSP's memory a row at a time. Games run the same.
+  The drawing thread is no longer woken for every graphics command.
+  Its store for translated code is four times as big (256 MB of address space).
+- **Every picture is shown when the emulator is a little too slow.** Before, it could
+  then show only one in four, so 95% speed looked like 15 pictures a second.
+- **The fps counter tells more.** With ares it shows how many different pictures the
+  game really shows a second, and the emulator's speed: "30 fps, speed 100%".
+- `log.txt` says every 20 seconds where the time goes: emulating, waiting for the
+  graphics card, and handing the picture over.
+- **Pictures no longer pile up in memory** when the window cannot draw for a
+  while, which could end a long session with "Array buffer allocation failed".
+  The game goes on without them. Earlier versions had this too, but the
+  HD (4x) picture filled the memory eight times faster.
+- `log.txt` says when things happened, why the emulator stopped, and when the PC
+  went to sleep or was locked.
+
 ## 0.5.1 (2026-12-27)
 
 - **Mupen64Plus is faster in homebrew.** Both its cores are rebuilt from Orion's

@@ -1,0 +1,593 @@
+diff --git a/ares/ares/memory/fixed-allocator.cpp b/ares/ares/memory/fixed-allocator.cpp
+index 5d818109..41611817 100644
+--- a/ares/ares/memory/fixed-allocator.cpp
++++ b/ares/ares/memory/fixed-allocator.cpp
+@@ -6,7 +6,7 @@
+ 
+ namespace ares::Memory {
+ 
+-constexpr u32 fixedBufferSize = 64_MiB;
++constexpr u32 fixedBufferSize = 256_MiB;  //64 fill up in under a minute of a big game (NetCart Desktop)
+ 
+ #if defined(STATIC_ALLOCATION)
+ u8 fixedBuffer[fixedBufferSize + 64_KiB];
+diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
+index 41964d49..2414c23b 100644
+--- a/ares/n64/cpu/cpu.cpp
++++ b/ares/n64/cpu/cpu.cpp
+@@ -169,7 +169,10 @@ auto CPU::instruction() -> bool {
+         s64 capBudget = min<s64>(Accuracy::CPU::JitInterleaving, min(timerDelta, queueDelta));
+         jitClockTarget = Thread::clock + capBudget;
+       }
++      auto pc = ipu.pc;
+       block->execute(*this);
++      //a program that waits in "here: b here; nop" for an interrupt: none comes before the target
++      if(block->waits && ipu.pc == pc && Thread::clock < jitClockTarget) Thread::clock = jitClockTarget;
+       return Thread::clock >= jitClockTarget;
+     }
+   }
+@@ -228,8 +231,8 @@ auto CPU::power(bool reset) -> void {
+   context.setMode();
+ 
+   if constexpr(Accuracy::CPU::Recompiler) {
+-    auto buffer = ares::Memory::FixedAllocator::get().tryAcquire(63_MiB);
+-    recompiler.allocator.resize(63_MiB, bump_allocator::executable, buffer);
++    auto buffer = ares::Memory::FixedAllocator::get().tryAcquire(255_MiB);
++    recompiler.allocator.resize(255_MiB, bump_allocator::executable, buffer);
+     recompiler.reset();
+   }
+ }
+diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
+index b51000d9..1c5a507f 100644
+--- a/ares/n64/cpu/cpu.hpp
++++ b/ares/n64/cpu/cpu.hpp
+@@ -1088,6 +1088,7 @@ struct CPU : Thread {
+       u64 vaddrPage = 0;
+       u32 startAddress = 0;
+       u32 endAddress = 0;
++      bool waits = false;
+       u8* sectionDirty = nullptr;
+     };
+ 
+@@ -1118,6 +1119,7 @@ struct CPU : Thread {
+       std::ranges::fill(sections, nullptr);
+       std::ranges::fill(sectionDirty, 0);
+       activeBlock = nullptr;
++      generation++;
+     }
+ 
+     auto isRdramAddress(u32 address) const -> bool {
+@@ -1244,6 +1246,9 @@ struct CPU : Thread {
+     u32 emitFpuFastMxcsr = 0;
+     u32 emitFpuSaveMxcsr = 0;
+     Block* activeBlock = nullptr;
++    struct Recent { Block* block; u64 stateKey; u64 vaddrPage; u32 address; u32 generation; };
++    std::array<Recent, 8192> recents{};
++    u32 generation = 1;
+     bump_allocator allocator;
+     std::vector<u32> emitAliasAddresses;
+     std::vector<SlowPath> slowPaths;
+diff --git a/ares/n64/cpu/recompiler.cpp b/ares/n64/cpu/recompiler.cpp
+index 8158048b..e2deb585 100644
+--- a/ares/n64/cpu/recompiler.cpp
++++ b/ares/n64/cpu/recompiler.cpp
+@@ -296,6 +296,7 @@ auto CPU::Recompiler::section(u32 address) -> Section* {
+     return section;
+   }
+   if(dirty) {
++    generation++;
+     memory::jitprotect(false);
+     *section = {};
+     memory::jitprotect(true);
+@@ -305,14 +306,19 @@ auto CPU::Recompiler::section(u32 address) -> Section* {
+ }
+ 
+ auto CPU::Recompiler::block(u64 vaddr, u32 address) -> Block* {
++  auto stateKey = computeStateKey();
++  auto vaddrPage = vaddr & ~0xfffull;
++  auto& recent = recents[address >> 2 & recents.size() - 1];  //the same lookup, in one place in memory
++  if(recent.block && recent.address == address && recent.stateKey == stateKey && recent.vaddrPage == vaddrPage
++  && recent.generation == generation && !sectionDirty[sectionIndex(address)]) return recent.block;
++
+   auto section = this->section(address);
+   if(!section) return nullptr;
+ 
+   auto index = blockIndex(address);
+-  auto stateKey = computeStateKey();
+-  auto vaddrPage = vaddr & ~0xfffull;
+   for(auto block = section->blocks[index]; block; block = block->next) {
+     if(block->stateKey == stateKey && block->vaddrPage == vaddrPage) {
++      recent = {block, stateKey, vaddrPage, address, generation};
+       return block;
+     }
+   }
+@@ -348,6 +354,7 @@ auto CPU::Recompiler::block(u64 vaddr, u32 address) -> Block* {
+       alias->startAddress = aliasAddress;
+       alias->endAddress = block->endAddress;
+       alias->sectionDirty = block->sectionDirty;
++      alias->waits = false;  //the memory may have been used before
+       section->blocks[aliasIndex] = alias;
+       section->lineBlocks[sectionLineIndex(aliasAddress)] = 1;
+       return alias;
+@@ -859,6 +866,7 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
+   block->vaddrPage = plan.startVaddr & ~0xfffull;
+   block->startAddress = startAddress;
+   block->endAddress = windowEndAddress;
++  block->waits = plan.instructions.size() == 2 && plan.instructions[0].instruction == branchToSelf && plan.instructions[1].instruction == 0;
+   block->sectionDirty = sectionDirty.data() + startSection;
+ 
+   return block;
+diff --git a/ares/n64/n64.hpp b/ares/n64/n64.hpp
+index e493fa3d..df7302df 100644
+--- a/ares/n64/n64.hpp
++++ b/ares/n64/n64.hpp
+@@ -2,6 +2,9 @@
+ //started: 2020-04-28
+ 
+ #define XXH_INLINE_ALL
++#include <array>
++#include <optional>
++#include <unordered_map>
+ #include <xxhash.h>
+ #include <float.h>
+ #include <ares/ares.hpp>
+diff --git a/ares/n64/rsp/dma.cpp b/ares/n64/rsp/dma.cpp
+index d49cbd60..2c217e0e 100644
+--- a/ares/n64/rsp/dma.cpp
++++ b/ares/n64/rsp/dma.cpp
+@@ -21,6 +21,36 @@ auto RSP::dmaTransferStart(Thread& thread) -> void {
+   }
+ }
+ 
++//The usual transfer, all of it inside both memories, a row at once (NetCart Desktop)
++auto RSP::dmaTransferRow() -> bool {
++  u32 size = dma.current.length + 8, dram = dma.current.dramAddress, pbus = dma.current.pbusAddress;
++  if(system.homebrewMode || !rdram.mapIdentity) return false;
++  if(dram + size > rdram.ram.size || pbus + size > 4_KiB) return false;
++  auto local = (dma.current.pbusRegion ? imem.data : dmem.data) + pbus;
++  auto ram = rdram.ram.data + dram;
++  auto move = [&](u8* to, const u8* from) -> void {
++    //DMEM is kept in the console's byte order, the others in the PC's
++    if(dma.current.pbusRegion) { memcpy(to, from, size); return; }
++    for(u32 i = 0; i < size; i += 4) {
++      u32 word;
++      memcpy(&word, from + i, 4);
++      word = bswap32(word);
++      memcpy(to + i, &word, 4);
++    }
++  };
++  if(dma.busy.read) {
++    move(local, ram);
++  } else {
++    move(ram, local);
++    u32 i = 0;
++    for(; i + 16 <= size; i += 16) rdram.hidden.updateWords4(dram + i, (const u32*)(ram + i));
++    for(; i < size; i += 4) rdram.hidden.update<Word>(dram + i, *(const u32*)(ram + i));
++  }
++  dma.current.dramAddress += size;
++  dma.current.pbusAddress += size;
++  return true;
++}
++
+ auto RSP::dmaTransferStep() -> void {
+   if(dma.busy.read) {
+     if constexpr(Accuracy::RSP::Recompiler) {
+@@ -28,7 +58,7 @@ auto RSP::dmaTransferStep() -> void {
+         recompiler.invalidate(dma.current.pbusAddress, dma.current.length + 8);
+       }
+     }
+-    for(u32 i = 0; i <= dma.current.length; i += 8) {
++    if(!dmaTransferRow()) for(u32 i = 0; i <= dma.current.length; i += 8) {
+       if(dma.current.pbusRegion) {
+         u64 data = rdram.ram.read<Dual>(dma.current.dramAddress, RBusDevice::SP_DMA);
+         imem.write<Dual>(dma.current.pbusAddress, data);
+@@ -46,7 +76,7 @@ auto RSP::dmaTransferStep() -> void {
+     }
+   }
+   if(dma.busy.write) {
+-    for(u32 i = 0; i <= dma.current.length; i += 8) {
++    if(!dmaTransferRow()) for(u32 i = 0; i <= dma.current.length; i += 8) {
+       if(dma.current.pbusRegion) {
+         u64 data = imem.read<Dual>(dma.current.pbusAddress);
+         rdram.ram.write<Dual>(dma.current.dramAddress, data, RBusDevice::SP_DMA);
+diff --git a/ares/n64/rsp/recompiler.cpp b/ares/n64/rsp/recompiler.cpp
+index 93fd1c3a..741e83bc 100644
+--- a/ares/n64/rsp/recompiler.cpp
++++ b/ares/n64/rsp/recompiler.cpp
+@@ -287,16 +287,13 @@ auto RSP::Recompiler::block(u12 address) -> Block* {
+   };
+ 
+   if(dirty) {
+-    for(u32 callInstructionPrologue : range(2)) {
+-      u12 pc = 0;
+-      for(u32 n : range(1024)) {
+-        auto& block = context[callInstructionPrologue * 1024 + n];
+-        if(block && (dirty & mask(pc, block->size)) != 0) {
+-          block = nullptr;
+-        }
+-        pc += 4;
+-      }
++    auto program = XXH3_64bits(self.imem.data, self.imem.size);
++    auto found = contexts.find(program);
++    if(found == contexts.end()) {
++      if(contexts.size() >= 64) contexts.clear();
++      found = contexts.emplace(program, Context{}).first;
+     }
++    context = found->second->data();
+     dirty = 0;
+   }
+ 
+@@ -304,6 +301,7 @@ auto RSP::Recompiler::block(u12 address) -> Block* {
+   bool callInstructionPrologue = traceMode;
+   u32 index = contextIndex(address, callInstructionPrologue);
+   if(auto block = context[index]) return block;
++  settle();
+ 
+   auto size = measure(address);
+   auto hashcode = hash(address, size);
+diff --git a/ares/n64/rsp/rsp.cpp b/ares/n64/rsp/rsp.cpp
+index b7436888..9e827fe9 100644
+--- a/ares/n64/rsp/rsp.cpp
++++ b/ares/n64/rsp/rsp.cpp
+@@ -34,7 +34,9 @@ auto RSP::main() -> void {
+   while(Thread::clock < 0) {
+     auto clock = Thread::clock;
+ 
+-    if(status.halted) {
++    if(status.halted && !dma.busy.any() && !system.homebrewMode) {
++      Thread::clock = 0;  //nothing will happen before the CPU goes on
++    } else if(status.halted) {
+       step(128);
+       profile.cycles += 128;
+       profile.haltedCycles += 128;
+@@ -94,8 +96,13 @@ auto RSP::instructionPrologue(u32 instruction) -> void {
+ auto RSP::instructionBranchEpilogue() -> s32 {
+   bool endBlock = branch.state & Branch::EndBlock;
+   if(branch.inDelaySlot()) {
+-    pipeline.stall();
+-    if(branch.pc & 4) pipeline.singleIssue = 1;
++    if(recompiler.enabled) {
++      pipeline.clocks += 3;
++      recompiler.taken = branch.pc & 4 ? 2 : 1;
++    } else {
++      pipeline.stall();
++      if(branch.pc & 4) pipeline.singleIssue = 1;
++    }
+   }
+ 
+   branch.end();
+diff --git a/ares/n64/rsp/rsp.hpp b/ares/n64/rsp/rsp.hpp
+index 3f05ea5e..c3512311 100644
+--- a/ares/n64/rsp/rsp.hpp
++++ b/ares/n64/rsp/rsp.hpp
+@@ -265,6 +265,7 @@ struct RSP : Thread, Memory::RCP<RSP> {
+   auto dmaStep(u32 clocks) -> void;
+   auto dmaTransferStart(Thread& thread) -> void;
+   auto dmaTransferStep() -> void;
++  auto dmaTransferRow() -> bool;
+ 
+   //io.cpp
+   auto readWord(u32 address, Thread& thread) -> u32;
+@@ -614,7 +615,9 @@ struct RSP : Thread, Memory::RCP<RSP> {
+ 
+     struct Block {
+       auto execute(RSP& self) -> void {
+-        self.pipeline = pipeline;  //must be updated first so instructionEpilog() can handle taken branch
++        self.recompiler.ended = this;  //its pipeline is only copied when a new block needs it: see settle()
++        self.recompiler.taken = 0;
++        self.pipeline.clocks = 0;
+         ((void (*)(RSP*, IPU*, VU*))code)(&self, &self.ipu, &self.vpu);
+       }
+ 
+@@ -647,15 +650,26 @@ struct RSP : Thread, Memory::RCP<RSP> {
+     };
+ 
+     auto reset() -> void {
+-      context.fill();
+       blocks.reset();
+-      dirty = 0;
++      contexts.clear();
++      context = contexts[0].emplace(Context{}).data();  //until block() has seen the program
++      dirty = ~0ull;
++      ended = nullptr;
+     }
+ 
+     auto invalidate(u12 address, u12 size = 1) -> void {
+       dirty |= mask(address, size);
+     }
+ 
++    //the pipeline as the last block left it, a taken branch included
++    auto settle() -> void {
++      if(!ended) return;
++      self.pipeline = ended->pipeline;
++      if(taken) self.pipeline.stall();
++      if(taken > 1) self.pipeline.singleIssue = 1;
++      ended = nullptr;
++    }
++
+     auto measure(u12 address) -> u12;
+     auto hash(u12 address, u12 size) -> u64;
+ 
+@@ -683,7 +697,13 @@ struct RSP : Thread, Memory::RCP<RSP> {
+     bool enabled = false;
+     Pipeline pipeline;
+     bump_allocator allocator;
+-    array<Block*[2048]> context;
++    //blocks by address, one table for each program that has been in IMEM: games
++    //switch between a few of them hundreds of times a picture (NetCart Desktop)
++    using Context = std::array<Block*, 2048>;
++    std::unordered_map<u64, std::optional<Context>> contexts;
++    Block** context = nullptr;
++    Block* ended = nullptr;
++    u32 taken = 0;
+     hashset<BlockHashPair> blocks;
+     u64 dirty;
+     u32 slowPathFlushedClocks = 0;
+diff --git a/ares/n64/vi/vi.cpp b/ares/n64/vi/vi.cpp
+index 698d02f9..b3e11e35 100644
+--- a/ares/n64/vi/vi.cpp
++++ b/ares/n64/vi/vi.cpp
+@@ -86,6 +86,9 @@ auto VI::main() -> void {
+       }
+ 
+       if(io.vcounter == io.vstart >> 1) {
++        //another picture than before? (An interlaced one moves by a line; NetCart Desktop)
++        if(io.dramAddress > shown + 0x2000 || io.dramAddress + 0x2000 < shown) pictures++, shown = io.dramAddress;
++
+         #if defined(VULKAN)
+         if (vulkan.enable) {
+           gpuOutputValid = vulkan.scanoutAsync(io.field);
+diff --git a/ares/n64/vi/vi.hpp b/ares/n64/vi/vi.hpp
+index 043e9f2c..b2e8c432 100644
+--- a/ares/n64/vi/vi.hpp
++++ b/ares/n64/vi/vi.hpp
+@@ -72,6 +72,8 @@ struct VI : Thread, Memory::RCP<VI> {
+ 
+ //unserialized:
+   bool refreshed;
++  u32 pictures = 0;  //how many different ones the game has shown (NetCart Desktop)
++  u32 shown = 0;
+ 
+   #if defined(VULKAN)
+   bool gpuOutputValid = false;
+diff --git a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp
+index 5220cbc3..23a8aa0d 100644
+--- a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp
++++ b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.cpp
+@@ -25,6 +25,9 @@
+ #include "rdp_device.hpp"
+ #include "thread_id.hpp"
+ #include <assert.h>
++#if defined(__x86_64__) || defined(_M_X64)
++#include <immintrin.h>
++#endif
+ 
+ namespace RDP
+ {
+@@ -39,7 +42,7 @@ void CommandRing::init(
+ 	processor = processor_;
+ 	ring.resize(count);
+ 	write_count = 0;
+-	read_count = 0;
++	completed_count = 0;
+ #ifdef PARALLEL_RDP_SHADER_DIR
+ 	global_handles = std::move(global_handles_);
+ #endif
+@@ -60,27 +63,53 @@ CommandRing::~CommandRing()
+ 	teardown_thread();
+ }
+ 
+-void CommandRing::drain()
++// NetCart Desktop: one thread writes, one reads, and nobody takes the lock or
++// wakes the other unless it sleeps. (There are thousands of commands a picture.)
++static void pause_thread()
+ {
++#if defined(__x86_64__) || defined(_M_X64)
++	_mm_pause();
++#else
++	std::this_thread::yield();
++#endif
++}
++
++template <typename Ready>
++void CommandRing::wait_for_reader(Ready ready)
++{
++	for (unsigned i = 0; i < 500; i++)
++	{
++		if (ready())
++			return;
++		pause_thread();
++	}
+ 	std::unique_lock<std::mutex> holder{lock};
+-	cond.wait(holder, [this]() {
+-		return write_count == completed_count;
+-	});
++	writer_sleeps = true;
++	cond.wait(holder, ready);
++	writer_sleeps = false;
++}
++
++void CommandRing::drain()
++{
++	wait_for_reader([this]() { return completed_count == write_count; });
+ }
+ 
+ void CommandRing::enqueue_command(unsigned num_words, const uint32_t *words)
+ {
+-	std::unique_lock<std::mutex> holder{lock};
+-	cond.wait(holder, [this, num_words]() {
+-		return write_count + num_words + 1 <= read_count + ring.size();
+-	});
++	uint64_t count = write_count.load(std::memory_order_relaxed);
++	wait_for_reader([this, count, num_words]() { return count + num_words + 1 <= completed_count + ring.size(); });
+ 
+ 	size_t mask = ring.size() - 1;
+-	ring[write_count++ & mask] = num_words;
++	ring[count++ & mask] = num_words;
+ 	for (unsigned i = 0; i < num_words; i++)
+-		ring[write_count++ & mask] = words[i];
++		ring[count++ & mask] = words[i];
+ 
+-	cond.notify_one();
++	write_count = count;
++	if (reader_sleeps)
++	{
++		std::lock_guard<std::mutex> holder{lock};
++		cond.notify_all();
++	}
+ }
+ 
+ void CommandRing::thread_loop()
+@@ -97,27 +126,37 @@ void CommandRing::thread_loop()
+ 	std::vector<uint32_t> tmp_buffer;
+ 	tmp_buffer.reserve(64);
+ 	size_t mask = ring.size() - 1;
++	uint64_t read_count = 0;
+ 
+ 	for (;;)
+ 	{
+ 		bool is_idle = false;
++		auto ready = [this, &read_count]() { return write_count > read_count; };
++		bool has_work = false;
++		for (unsigned i = 0; i < 500 && !(has_work = ready()); i++)
++			pause_thread();
++		if (!has_work)
+ 		{
+ 			std::unique_lock<std::mutex> holder{lock};
+-			if (cond.wait_for(holder, std::chrono::microseconds(500), [this]() { return write_count > read_count; }))
+-			{
+-				uint32_t num_words = ring[read_count++ & mask];
+-				tmp_buffer.resize(num_words);
+-				for (uint32_t i = 0; i < num_words; i++)
+-					tmp_buffer[i] = ring[read_count++ & mask];
+-			}
+-			else
+-			{
+-				// If we don't receive commands at a steady pace,
+-				// notify rendering thread that we should probably kick some work.
+-				tmp_buffer.resize(1);
+-				tmp_buffer[0] = uint32_t(Op::MetaIdle) << 24;
+-				is_idle = true;
+-			}
++			reader_sleeps = true;
++			has_work = cond.wait_for(holder, std::chrono::microseconds(500), ready);
++			reader_sleeps = false;
++		}
++
++		if (has_work)
++		{
++			uint32_t num_words = ring[read_count++ & mask];
++			tmp_buffer.resize(num_words);
++			for (uint32_t i = 0; i < num_words; i++)
++				tmp_buffer[i] = ring[read_count++ & mask];
++		}
++		else
++		{
++			// If we don't receive commands at a steady pace,
++			// notify rendering thread that we should probably kick some work.
++			tmp_buffer.resize(1);
++			tmp_buffer[0] = uint32_t(Op::MetaIdle) << 24;
++			is_idle = true;
+ 		}
+ 
+ 		if (tmp_buffer.empty())
+@@ -126,9 +165,12 @@ void CommandRing::thread_loop()
+ 		processor->enqueue_command_direct(tmp_buffer.size(), tmp_buffer.data());
+ 		if (!is_idle)
+ 		{
+-			std::lock_guard<std::mutex> holder{lock};
+ 			completed_count = read_count;
+-			cond.notify_one();
++			if (writer_sleeps)
++			{
++				std::lock_guard<std::mutex> holder{lock};
++				cond.notify_all();
++			}
+ 		}
+ 	}
+ }
+diff --git a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp
+index c74c43d0..7b3e07d2 100644
+--- a/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp
++++ b/ares/n64/vulkan/parallel-rdp/parallel-rdp/command_ring.hpp
+@@ -22,6 +22,7 @@
+ 
+ #pragma once
+ 
++#include <atomic>
+ #include <thread>
+ #include <mutex>
+ #include <condition_variable>
+@@ -54,9 +55,13 @@ private:
+ 	std::condition_variable cond;
+ 
+ 	std::vector<uint32_t> ring;
+-	uint64_t write_count = 0;
+-	uint64_t read_count = 0;
+-	uint64_t completed_count = 0;
++	alignas(64) std::atomic<uint64_t> write_count{0};
++	std::atomic<bool> writer_sleeps{false};
++	alignas(64) std::atomic<uint64_t> completed_count{0};
++	std::atomic<bool> reader_sleeps{false};
++
++	template <typename Ready>
++	void wait_for_reader(Ready ready);
+ 
+ 	void thread_loop();
+ 	void teardown_thread();
+diff --git a/ares/n64/vulkan/vulkan.cpp b/ares/n64/vulkan/vulkan.cpp
+index 3f463a97..a174d0a0 100644
+--- a/ares/n64/vulkan/vulkan.cpp
++++ b/ares/n64/vulkan/vulkan.cpp
+@@ -45,6 +45,7 @@ struct Vulkan::Implementation {
+   std::condition_variable condition;
+   u32 scanoutCount = 0;
+   u32 endCount = 0;
++  u64 drawn = 0;
+ };
+ 
+ auto Vulkan::load(Node::Object) -> bool {
+@@ -134,7 +135,13 @@ auto Vulkan::render() -> bool {
+     }
+ 
+     if(::RDP::Op(code) == ::RDP::Op::SyncFull) {
+-      implementation->processor->wait_for_timeline(implementation->processor->signal_timeline());
++      //above the console's resolution, the graphics card may be one
++      //picture behind, so that it draws while the CPU emulates the next one (NetCart Desktop)
++      auto drawn = implementation->processor->signal_timeline();
++      auto began = chrono::microsecond();
++      implementation->processor->wait_for_timeline(overlap ? implementation->drawn : drawn);
++      waited += chrono::microsecond() - began;
++      implementation->drawn = drawn;
+       rdp.syncFull();
+     }
+ 
+@@ -160,6 +167,7 @@ auto Vulkan::writeWord(u32 address, u32 data) -> void {
+ auto Vulkan::scanoutAsync(bool field) -> bool {
+   if(!implementation) return false;
+ 
++  auto began = chrono::microsecond();
+   { //wait until we're done reading in thread before we clobber the readback buffer
+     std::unique_lock<std::mutex> lock{implementation->lock};
+     implementation->condition.wait(lock, [this]() {
+@@ -190,6 +198,7 @@ auto Vulkan::scanoutAsync(bool field) -> bool {
+   if(implementation->scanout.fence) {
+     implementation->scanout.fence->wait();
+   }
++  waited += chrono::microsecond() - began;
+   implementation->processor->scanout_async_buffer(implementation->scanout, options);
+   implementation->scanoutCount++;
+   return true;
+diff --git a/ares/n64/vulkan/vulkan.hpp b/ares/n64/vulkan/vulkan.hpp
+index 12028204..7efc5634 100644
+--- a/ares/n64/vulkan/vulkan.hpp
++++ b/ares/n64/vulkan/vulkan.hpp
+@@ -21,6 +21,8 @@ struct Vulkan {
+   bool weaveDeinterlacing = false;
+   u32  internalUpscale = 1;  //1, 2, 4, 8
+   bool supersampleScanout = false;
++  bool overlap = false;
++  u64  waited = 0;  //microseconds, for the graphics card
+   u32  outputUpscale = supersampleScanout ? 1 : internalUpscale;
+ };
+ 
