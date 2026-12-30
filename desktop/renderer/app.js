@@ -24,10 +24,6 @@ const PICTURE_NOTES = {
   4: "Sharpest 3D: 1280 x 960 in most games. Needs the ares core and a good graphics card. If a game slows down, choose 2x.",
   "4s": "For high-end graphics cards, the best picture: drawn at 8x and averaged down to 4x. Needs the ares core.",
 };
-const SPEED_NOTES = {
-  1: "Exactly as fast as the console. Choose this to see how a game runs on a real N64.",
-  3: "Processors three times as fast, so games slow down less, and those made for it can run at 60 pictures a second. Game time and sound stay the same. Needs the ares core and a fast PC.",
-};
 const CORE_NAMES = { native: "ares", threaded: "Mupen64Plus", "single-threaded": "Mupen64Plus (single-threaded)" };
 const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
 
@@ -58,12 +54,6 @@ async function init() {
   pictureNote();
   $("#picture").addEventListener("change", () => { settings.picture = $("#picture").value; pictureNote(); save({ picture: settings.picture }); });
   $("#core").addEventListener("change", pictureNote);
-  settings.speed = SPEED_NOTES[settings.speed] ? String(settings.speed) : "1";
-  $("#speed").value = settings.speed;
-  const speedNote = () => { $("#speed-note").textContent = settings.speed !== "1" && settings.core === "mupen" ? "Mupen64Plus runs at the console's speed. Choose ares to overclock." : SPEED_NOTES[settings.speed]; };
-  speedNote();
-  $("#speed").addEventListener("change", () => { settings.speed = $("#speed").value; speedNote(); save({ speed: settings.speed }); });
-  $("#core").addEventListener("change", speedNote);
   if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
   $("#opx").value = settings.opx;
   $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
@@ -239,7 +229,7 @@ async function launch(mode, compat) {
   const glCanvas = newGlCanvas();
   const transfer = [romData];
   if (glCanvas) transfer.push(glCanvas);
-  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, picture, wantedPicture: settings.picture, speed: +settings.speed, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
+  worker.postMessage({ type: "start", paths, compat: !!compat, core: settings.core, aresWorks: !!aresWorks, picture, wantedPicture: settings.picture, opx: settings.opx, rom: romData, romName: session.romName, glCanvas, ...opts }, transfer);
 }
 
 function newGlCanvas() {
@@ -266,7 +256,7 @@ function onWorker(m) {
     break;
   case "core":
     session.core = m.name;
-    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}${m.picture && m.picture !== "1" ? `, HD picture ${parseInt(m.picture, 10)}x${/s$/.test(m.picture) ? ", supersampled" : ""}` : ""}${m.speed > 1 ? `, overclocked ${m.speed}x` : ""}`;
+    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}${m.picture && m.picture !== "1" ? `, HD picture ${parseInt(m.picture, 10)}x${/s$/.test(m.picture) ? ", supersampled" : ""}` : ""}`;
     // a fast core that shows nothing for 10 s is stuck: play on the
     // single-threaded core instead (HD has more to prepare: 20 s)
     if (m.name !== "single-threaded") {

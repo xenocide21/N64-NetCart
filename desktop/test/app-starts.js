@@ -3,7 +3,6 @@
 // Without APP_EXE it tests the source. A PC that cannot run ares plays on
 // Mupen64Plus; which core played is printed.
 // PICTURE=2, 4, 2s or 4s asks for the HD picture (ares only).
-// SPEED=3 plays on the overclocked console (ares only).
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -14,7 +13,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-starts-"));
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: path.resolve(romArg), mode: "offline", showFps: true, core, picture: process.env.PICTURE || "1", speed: process.env.SPEED || "1" }));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: path.resolve(romArg), mode: "offline", showFps: true, core, picture: process.env.PICTURE || "1" }));
   const app = await electron.launch({ executablePath: process.env.APP_EXE || require(path.join(APP, "node_modules", "electron")),
     args: [...(process.env.APP_EXE ? [] : [APP]), "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow(), errors = [];

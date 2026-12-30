@@ -98,11 +98,11 @@ function fail(err) {
 
 // ares, the native engine, where there is one (it needs Vulkan). Null: play on
 // the WebAssembly cores (Mupen64Plus). NETCART_CORE=threaded or compat skips it.
-async function bootAres(paths, rom, picture, speed) {
+async function bootAres(paths, rom, picture) {
   if (!paths.native || process.env.NETCART_CORE || !fs.existsSync(paths.native)) return null;
   try {
-    const core = await boot(paths, false, rom, {}, null, true, picture, speed);
-    if (core) { log(`emulator: native engine, picture ${picture}, speed ${speed}`); post({ type: "core", name: "native", picture, speed }); }
+    const core = await boot(paths, false, rom, {}, null, true, picture);
+    if (core) { log(`emulator: native engine, picture ${picture}`); post({ type: "core", name: "native", picture }); }
     return core;
   } catch (e) { log(`emulator: native engine did not start (${e && e.message})`); return null; }
 }
@@ -122,7 +122,7 @@ async function start(m) {
   if (ares && !m.aresWorks) log("emulator: native engine does not work here");
   if (ares && !m.compat && m.aresWorks) {
     // what this graphics card cannot do is left out: supersampling first, then HD
-    for (let p = m.picture; !M && p; p = simpler(p)) M = await bootAres(paths, rom, p, m.speed || 1);
+    for (let p = m.picture; !M && p; p = simpler(p)) M = await bootAres(paths, rom, p);
     if (M && M.picture !== m.wantedPicture) note = M.picture === "1" ? "The HD picture did not start with this graphics card. Playing with the original one."
       : "Supersampling did not start with this graphics card. Playing in HD without it.";
   }
@@ -168,9 +168,9 @@ async function start(m) {
 }
 
 // Loads a core and the ROM on it; null when the core refuses the ROM.
-async function boot(paths, compat, rom, vars, glCanvas, native, picture, speed) {
+async function boot(paths, compat, rom, vars, glCanvas, native, picture) {
   const core = native ? require(path.join(path.dirname(paths.native), "native.js"))(paths.native) : await loadCore(paths, compat);
-  if (native) { core.picture = picture; core.speed = speed; }
+  if (native) core.picture = picture;
   if (glCanvas) core.specialHTMLTargets["#screen"] = glCanvas;   // the canvas Orion's frontend draws on
   for (const d of ["/system", "/saves", "/rom"]) try { core.FS.mkdir(d); } catch (e) {}
   core._or_init();

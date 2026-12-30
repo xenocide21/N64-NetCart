@@ -4,7 +4,7 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.6.0 (not released yet)
+## 0.6.0 (2026-12-29)
 
 - **HD picture.** The launcher has a Picture setting: Original (the default, as
   before), HD (2x) or HD (4x). With the ares core, games' 3D is drawn with two or
@@ -15,23 +15,17 @@ The window shows its version at the bottom of the launcher.
 - **Supersampling** in two levels, also under Picture: medium draws at 4x and
   averages down to 2x, high draws at 8x and averages down to 4x. Edges are smooth
   and distant detail flickers less. High is for high-end graphics cards.
-- **Overclocked N64.** A new setting, Console speed: Real N64 (the default, as
-  before) or Overclocked N64 (3x). The ares core then runs the console's processors
-  three times as fast, while game time, sound and the 60 fields a second stay the
-  same. Games slow down less, and a game that looks for it can run at 60 pictures a
-  second. It needs a faster PC.
 - **HD and supersampling are faster**: the graphics card draws one picture while the
   emulator works on the next. Before, each waited for the other.
 - **The ares core needs less of the processor**: it skips the console's idle
   loop, keeps the RSP's translated programs when a game switches between them, and
   copies the RSP's memory a row at a time. Games run the same.
-  Overclocked, the RSP runs on a processor thread of its own (on PCs with six or
-  more), and the drawing thread is no longer woken for every graphics command.
+  The drawing thread is no longer woken for every graphics command.
   Its store for translated code is four times as big (256 MB of address space).
 - **Every picture is shown when the emulator is a little too slow.** Before, it could
   then show only one in four, so 95% speed looked like 15 pictures a second.
 - **The fps counter tells more.** With ares it shows how many different pictures the
-  game really shows a second, and the emulator's speed: "60 fps, speed 100%".
+  game really shows a second, and the emulator's speed: "30 fps, speed 100%".
 - `log.txt` says every 20 seconds where the time goes: emulating, waiting for the
   graphics card, and handing the picture over.
 - **Pictures no longer pile up in memory** when the window cannot draw for a

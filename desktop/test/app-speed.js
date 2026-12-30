@@ -5,7 +5,6 @@
 //   NETCART_CORE=compat ... (the single-threaded core)
 //   CORE=mupen or ares ... (the launcher's choice)
 //   PICTURE=2, 4, 2s or 4s ... (the HD picture, ares only)
-// SPEED=3 plays on the overclocked console (ares only).
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -14,7 +13,7 @@ const ROM = path.resolve(romArg), APP = path.resolve(__dirname, "..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-speed-"));
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, showFps: true, core: process.env.CORE || "auto", picture: process.env.PICTURE || "1", speed: process.env.SPEED || "1" }));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: ROM, showFps: true, core: process.env.CORE || "auto", picture: process.env.PICTURE || "1" }));
   const app = await electron.launch({ executablePath: require(path.join(APP, "node_modules", "electron")),
     args: [APP, "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow();

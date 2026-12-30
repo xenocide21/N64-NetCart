@@ -30,7 +30,7 @@ if (/-test/.test(app.getVersion()) && !process.env.NETCART_USER_DATA) {
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
   rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
-  core: "auto", picture: "1", speed: "1", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
+  core: "auto", picture: "1", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
 };
 
 function loadSettings() {
