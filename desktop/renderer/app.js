@@ -393,6 +393,11 @@ async function startAudio(rate) {
     const node = new AudioWorkletNode(ac, "ring-player", { numberOfInputs: 0, outputChannelCount: [2] });
     node.connect(ac.destination);
     node.port.postMessage({ volume: settings.volume });
+    // the sound goes straight from the emulator's thread to the player: drawing here must not hold it up
+    const { port1, port2 } = new MessageChannel();
+    node.port.postMessage({ port: port1 }, [port1]);
+    if (worker) worker.postMessage({ type: "sound-port", port: port2 }, [port2]);
+    node.port.onmessage = (e) => console.log(`sound: in ${e.data.seconds} s, ${e.data.joins} joins to keep up, ran dry ${e.data.dry} times`);
     if (ac.state === "suspended") ac.resume();
     audio = { ac, node };
   } catch (e) { console.warn("audio unavailable", e); audio = null; }

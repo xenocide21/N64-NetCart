@@ -321,7 +321,7 @@ section for it. `npm run release-notes 0.4.0` checks the last two.
   sends controller state.
 - `native/`: the ares core as a Node addon ([native/README.md](native/README.md)).
 - `renderer/audio-worklet.js`: plays the sound. When a game runs below full
-  speed it plays a little slower instead of leaving gaps.
+  speed it plays a few milliseconds twice instead of leaving gaps; the pitch stays.
 - `renderer/emu-worker.js`: one worker per play session that picks and runs
   the core, the NetCart model, the UDP link and (when hosting) the hub, paced
   at the console's frame rate.

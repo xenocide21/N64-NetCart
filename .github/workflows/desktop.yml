@@ -49,6 +49,8 @@ jobs:
         run: node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
       - name: Controllers are recognized, and Windows' device list can be read
         run: node desktop/test/controllers.js
+      - name: Sound keeps its pitch and has no gaps when the emulator is slow
+        run: node desktop/test/audio-slow.js
       - name: Install
         working-directory: desktop
         run: npm ci
@@ -101,6 +103,8 @@ jobs:
       - name: Every released game still plays online (ares)
         working-directory: desktop
         run: NETCART_SOFTWARE_VULKAN=1 node test/games.js native/dist/netcart-ares.node
+      - name: Sound keeps its pitch and has no gaps when the emulator is slow
+        run: node desktop/test/audio-slow.js
       - name: Install
         working-directory: desktop
         run: npm ci
@@ -158,6 +162,8 @@ jobs:
         # ends the process (newIndirectArgumentEncoderWithLayout, from MoltenVK's
         # start). Playing on ares needs a real Mac; here the app falls back.
         run: node -e 'const m = require("./desktop/native/dist/netcart-ares.node"); if (!m.call || !m.heap) process.exit(1)'
+      - name: Sound keeps its pitch and has no gaps when the emulator is slow
+        run: node desktop/test/audio-slow.js
       - name: Install
         working-directory: desktop
         run: npm ci
