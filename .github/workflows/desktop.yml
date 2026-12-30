@@ -39,7 +39,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-win-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         shell: bash
@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop/native/dist
-          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-linux-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -138,7 +138,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: desktop/native/dist
-          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: Build the native engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
@@ -148,7 +148,7 @@ jobs:
         if: steps.engine.outputs.cache-hit != 'true'
         with:
           path: desktop/native/dist
-          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh') }}
+          key: native-engine-mac-${{ hashFiles('desktop/native/*.cpp', 'desktop/native/*.hpp', 'desktop/native/*.h', 'desktop/native/*.c', 'desktop/native/CMakeLists.txt', 'desktop/native/build.sh', 'desktop/native/ares.patch') }}
       - name: It is for Intel and macOS 12 or older
         run: |
           for f in desktop/native/dist/netcart-ares.node desktop/native/dist/libMoltenVK.dylib; do
