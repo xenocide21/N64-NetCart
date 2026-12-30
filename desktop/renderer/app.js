@@ -270,7 +270,7 @@ function onWorker(m) {
   case "note": toast(m.text, 6000); break;
   case "rumble": if (!paused || session.mode !== "offline") rumble.play(m); break;
   case "rumble-stop": rumble.stop(); break;
-  case "frame": frame = m; session.gotFrame = true; break;
+  case "frame": pictureBack(); frame = m; session.gotFrame = true; break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself
     session.hw = m.hw; if (m.hw) session.gotFrame = true;
@@ -280,6 +280,7 @@ function onWorker(m) {
   case "status": showStatus(m); break;
   case "log": console.log(m.text); break;
   case "error":
+    console.error(`the emulator stopped: ${m.text}`);
     if (session.started) { endSession(); launchError(m.text); }
     else { endSession(); launchError(m.text); }
     break;
@@ -361,17 +362,22 @@ function fit() {
   for (const c of [canvas, $("#gl-screen")]) { c.style.width = `${Math.floor(w)}px`; c.style.height = `${Math.floor(h)}px`; }
 }
 
-let lastDrawn = null;
+// the emulator uses the picture's memory again
+function pictureBack() {
+  if (frame && worker) worker.postMessage({ type: "picture-back", buffer: frame.data.buffer }, [frame.data.buffer]);
+  frame = null;
+}
+
 function tick() {
   requestAnimationFrame(tick);
   if (!session || !session.started || !worker) return;
   const p = input.read();
   worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay,
     pads: settings.opx === "off" ? null : NetCartInput.readPads(!input.enabled) });
-  if (frame && frame !== lastDrawn) {
+  if (frame) {
     if (canvas.width !== frame.w || canvas.height !== frame.h) { canvas.width = frame.w; canvas.height = frame.h; }
     ctx2d.putImageData(new ImageData(frame.data, frame.w, frame.h), 0, 0);
-    lastDrawn = frame;
+    pictureBack();
   }
 }
 

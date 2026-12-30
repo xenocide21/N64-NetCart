@@ -12,6 +12,12 @@ The window shows its version at the bottom of the launcher.
   distant signs are clear. Textures and 2D artwork keep the N64's detail. Saves
   and online play do not change. 4x needs a good graphics card. If the HD picture
   does not start, the game plays with the original one and says so.
+- **Pictures no longer pile up in memory** when the window cannot draw for a
+  while, which could end a long session with "Array buffer allocation failed".
+  The game goes on without them. Earlier versions had this too, but the
+  HD (4x) picture filled the memory eight times faster.
+- `log.txt` says when things happened, why the emulator stopped, and when the PC
+  went to sleep or was locked.
 
 ## 0.5.1 (2026-12-27)
 

@@ -3,7 +3,7 @@
 // network all run in a worker inside the window (renderer/emu-worker.js).
 "use strict";
 const { lookup } = require("./opx/controllers");
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu, powerMonitor, shell } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os"), { execFile } = require("child_process");
 
 // The threaded emulator core shares its memory between threads, which needs
@@ -107,7 +107,7 @@ async function listRoms(dir) {
 }
 
 // What happened since the app started, for reports: log.txt next to settings.json
-const logLine = (text) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "log.txt"), text + "\n"); } catch (e) {} };
+const logLine = (text) => { try { fs.appendFileSync(path.join(app.getPath("userData"), "log.txt"), `${new Date().toLocaleTimeString("en-GB")} ${text}\n`); } catch (e) {} };
 function startLog() {
   try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.rmSync(path.join(app.getPath("userData"), "log.txt"), { force: true }); } catch (e) {}
   logLine(`NetCart Desktop ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.getSystemVersion()} ${process.arch}`);
@@ -221,6 +221,7 @@ app.whenReady().then(() => {
     saveSettings({ ...s, rom, romDir: s.romDir || path.dirname(rom) });
   }
   startLog();
+  for (const what of ["suspend", "resume", "lock-screen", "unlock-screen"]) powerMonitor.on(what, () => logLine(`the PC: ${what}`));
   createWindow();
 });
 app.on("window-all-closed", () => app.quit());

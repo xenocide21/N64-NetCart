@@ -15,6 +15,12 @@ let fps = 60, next = 0, frames = 0, fpsT0 = 0, fpsShown = 0;
 let netState = null;
 let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-screen
 
+// Pictures go to the window in at most three buffers, which it sends back once
+// it is done with them. When the window is held up, the game goes on without
+// new pictures; before, they piled up, at 4x about 300 MB every second.
+const PICTURES = 3;
+let away = 0, spare = [], heldUp = 0;      // heldUp: since when all were away, or 0
+
 const post = (m, t) => self.postMessage(m, t || []);
 const log = (text) => post({ type: "log", text });
 let coreSaid = "";         // its last words, to say why a ROM was refused
@@ -76,6 +82,7 @@ self.onmessage = (e) => {
   try {
     if (m.type === "start") start(m).catch(fail);
     else if (m.type === "input") { pad = m; padsNew = true; }
+    else if (m.type === "picture-back") { away--; spare.push(m.buffer); }
     else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (paused && opx) post({ type: "rumble-stop" }); }
     else if (m.type === "reset") { if (M) M._or_reset(); }
     else if (m.type === "stop") stop();
@@ -282,7 +289,7 @@ function runFrame(now) {
   freshHeap();
   if (opx) for (const f of opx.feedback()) post({ type: "rumble", ...f });
   const n = M._or_audio_frames();
-  if (n > 0) {
+  if (n > 0 && !(heldUp && now - heldUp > 1000)) {   // nor does sound pile up
     const a = new Int16Array(n * 2);
     a.set(new Int16Array(M.HEAPU8.buffer, M._or_audio(), n * 2));
     post({ type: "audio", samples: a }, [a.buffer]);
@@ -296,13 +303,17 @@ function sendFrame() {
   if (hw) return;                         // GLideN64 has drawn on #gl-screen already
   const w = M._or_fb_w(), h = M._or_fb_h();
   if (!w || !h) return;
-  const px = new Uint8ClampedArray(w * h * 4);
+  if (away >= PICTURES) { heldUp = heldUp || performance.now(); return; }
+  heldUp = 0;
+  spare = spare.filter((b) => b.byteLength === w * h * 4);   // the picture's size may have changed
+  const px = new Uint8ClampedArray(spare.pop() || w * h * 4);
   const at = M._or_fb();                  // asked for once: the native engine copies the picture there on every call
   px.set(M.HEAPU8.subarray(at, at + w * h * 4));
   if (!M.native) {                        // the native engine's is opaque already
     const u = new Uint32Array(px.buffer);
     for (let i = 0; i < u.length; i++) u[i] |= 0xff000000;
   }
+  away++;
   post({ type: "frame", w, h, data: px }, [px.buffer]);
 }
 
