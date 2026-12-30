@@ -20,7 +20,9 @@ const CORE_NOTES = {
 const PICTURE_NOTES = {
   1: "As a real N64 draws it.",
   2: "Sharper 3D: twice the lines and columns. Needs the ares core and a graphics card.",
+  "2s": "For medium graphics cards: drawn at 4x and averaged down to 2x. Smooth edges, less flicker. Needs the ares core.",
   4: "Sharpest 3D: 1280 x 960 in most games. Needs the ares core and a good graphics card. If a game slows down, choose 2x.",
+  "4s": "For high-end graphics cards, the best picture: drawn at 8x and averaged down to 4x. Needs the ares core.",
 };
 const CORE_NAMES = { native: "ares", threaded: "Mupen64Plus", "single-threaded": "Mupen64Plus (single-threaded)" };
 const canvas = $("#screen"), ctx2d = canvas.getContext("2d", { alpha: false });
@@ -46,11 +48,11 @@ async function init() {
   const coreNote = () => { $("#core-note").textContent = CORE_NOTES[settings.core]; };
   coreNote();
   $("#core").addEventListener("change", () => { settings.core = $("#core").value; coreNote(); save({ core: settings.core }); });
-  if (!PICTURE_NOTES[settings.picture]) settings.picture = 1;
+  settings.picture = PICTURE_NOTES[settings.picture] ? String(settings.picture) : "1";
   $("#picture").value = settings.picture;
-  const pictureNote = () => { $("#picture-note").textContent = settings.picture > 1 && settings.core === "mupen" ? "Mupen64Plus draws the original picture. Choose ares for HD." : PICTURE_NOTES[settings.picture]; };
+  const pictureNote = () => { $("#picture-note").textContent = settings.picture !== "1" && settings.core === "mupen" ? "Mupen64Plus draws the original picture. Choose ares for HD." : PICTURE_NOTES[settings.picture]; };
   pictureNote();
-  $("#picture").addEventListener("change", () => { settings.picture = +$("#picture").value; pictureNote(); save({ picture: settings.picture }); });
+  $("#picture").addEventListener("change", () => { settings.picture = $("#picture").value; pictureNote(); save({ picture: settings.picture }); });
   $("#core").addEventListener("change", pictureNote);
   if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
   $("#opx").value = settings.opx;
@@ -215,7 +217,7 @@ async function launch(mode, compat) {
   let picture = settings.picture;
   const works = (p) => host.aresWorks(paths.native, rom, settings.aresWorks, p);
   let aresWorks = settings.core === "mupen" || !!compat || await works(picture);
-  if (!aresWorks && picture > 1) { picture = 1; aresWorks = await works(1); }
+  while (!aresWorks && picture !== "1") { picture = /s$/.test(picture) ? picture.slice(0, -1) : "1"; aresWorks = await works(picture); }
   clearTimeout(trying); $("#toast").hidden = true;
   if (typeof aresWorks === "string") await save({ aresWorks });
   worker = new Worker("emu-worker.js");
@@ -254,9 +256,9 @@ function onWorker(m) {
     break;
   case "core":
     session.core = m.name;
-    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}${m.picture > 1 ? `, HD picture ${m.picture}x` : ""}`;
+    $("#pause-core").textContent = `Core: ${CORE_NAMES[m.name] || m.name}${m.picture && m.picture !== "1" ? `, HD picture ${parseInt(m.picture, 10)}x${/s$/.test(m.picture) ? ", supersampled" : ""}` : ""}`;
     // a fast core that shows nothing for 10 s is stuck: play on the
-    // single-threaded core instead
+    // single-threaded core instead (HD has more to prepare: 20 s)
     if (m.name !== "single-threaded") {
       const s = session;
       setTimeout(() => {
@@ -264,7 +266,7 @@ function onWorker(m) {
         endSession();
         toast("The fast emulator core did not start on this PC; using single-threaded Mupen64Plus.", 6000);
         setTimeout(() => launch(s.mode, true), 2000);
-      }, 10000);
+      }, m.picture && m.picture !== "1" ? 20000 : 10000);
     }
     break;
   case "note": toast(m.text, 6000); break;

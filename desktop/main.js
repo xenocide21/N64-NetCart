@@ -30,7 +30,7 @@ if (/-test/.test(app.getVersion()) && !process.env.NETCART_USER_DATA) {
 const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
   rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
-  core: "auto", picture: 1, scale: "fit", smoothing: true, volume: 0.8, showFps: true,
+  core: "auto", picture: "1", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
 };
 
 function loadSettings() {
@@ -167,12 +167,12 @@ ipcMain.handle("app:paths", () => {
 const aresTrials = {};
 ipcMain.handle("engine:works", (e, native, rom, known, picture) => {
   if (process.platform !== "darwin" || !fs.existsSync(native)) return true;
-  const key = `${app.getVersion()} ${os.release()}${picture > 1 ? ` ${picture}x` : ""}`;
+  const key = `${app.getVersion()} ${os.release()}${picture === "1" ? "" : ` ${picture}`}`;
   if (known === key) return true;
   aresTrials[key] = aresTrials[key] || new Promise((done) => {
-    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom, String(picture || 1)], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NETCART_VULKAN_LOG: "1", MVK_CONFIG_LOG_LEVEL: "3" }, timeout: 180000, maxBuffer: 16 << 20 }, (err, out, text) => {
+    execFile(process.execPath, [path.join(path.dirname(native), "try.js"), native, rom, picture], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NETCART_VULKAN_LOG: "1", MVK_CONFIG_LOG_LEVEL: "3" }, timeout: 180000, maxBuffer: 16 << 20 }, (err, out, text) => {
       // translating its drawing programs for an old graphics chip can take minutes the first time
-      logLine(`ares trial, picture ${picture}x: ${!err ? "works" : err.killed ? "stopped, it took too long" : `failed, ${err.signal || err.code}`}\n${out}${text}`);
+      logLine(`ares trial, picture ${picture}: ${!err ? "works" : err.killed ? "stopped, it took too long" : `failed, ${err.signal || err.code}`}\n${out}${text}`);
       done(err ? false : key);
     });
   });

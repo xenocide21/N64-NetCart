@@ -5,8 +5,9 @@ module.exports = (file) => {
   const { heap, call } = require(file || path.join(__dirname, "netcart-ares.node"));
   const HEAPU8 = new Uint8Array(heap);
   let top = 16;
-  // picture: 1, 2 or 4 times the console's resolution; set it before _or_load
-  const M = { HEAPU8, native: true, picture: +process.env.NETCART_PICTURE || 1 };
+  // picture: 1, 2 or 4 times the console's resolution, with "s" for
+  // supersampling ("4s": drawn at 8, averaged to 4); set it before _or_load
+  const M = { HEAPU8, native: true, picture: process.env.NETCART_PICTURE || "1" };
   M._malloc = (n) => { const p = top; top += (n + 15) & ~15; if (top > 16 << 20) throw new Error("out of heap"); return p; };
   M.stringToNewUTF8 = (s) => { const b = Buffer.from(s + "\0"), p = M._malloc(b.length); HEAPU8.set(b, p); return p; };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-ares-"));
@@ -17,7 +18,7 @@ module.exports = (file) => {
     _opx_plug: 40, _opx_connect: 41, _opx_disconnect: 42, _opx_report: 43, _opx_publish: 44, _opx_feedback: 45 };
   for (const [k, op] of Object.entries(ops)) M[k] = (a = 0, b = 0, c = 0, d = 0) => call(op, a, b, c, d);
   M._or_load = () => {                       // the engine reads the ROM from a file
-    const ok = call(0, M.stringToNewUTF8(path.join(dir, "game.z64")), M.picture, 0, 0);
+    const ok = call(0, M.stringToNewUTF8(path.join(dir, "game.z64")), parseInt(M.picture, 10), +/s$/.test(M.picture), 0);
     fs.rmSync(dir, { recursive: true, force: true });
     if (ok < 0) throw new Error("no usable Vulkan driver");
     return ok;

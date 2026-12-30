@@ -197,11 +197,16 @@ The launcher's **Picture** choice, for the ares core only:
   times the lines and columns. At 4x most games get 1280 x 960. Textures, text and
   other 2D artwork keep the N64's detail.
 
+- **Supersampling, medium**: drawn at 4x and averaged down to 2x, for medium
+  graphics cards.
+- **Supersampling, high**: drawn at 8x and averaged down to 4x, for high-end ones.
+  Edges are smooth, and distant signs and road lines flicker less.
+
 The game still gets the original picture in the console's memory, so its saves,
 its speed inside and online play are the same, and players with different settings
 can play together. HD costs graphics card time: if the fps counter turns yellow,
-choose 2x. If HD does not start, the app plays with the original picture and says
-so. `NETCART_PICTURE=2` or `4` sets it for the tests that run without the window.
+choose a lighter one. What a graphics card cannot start is left out, supersampling
+first, then HD, and the app says so. `NETCART_PICTURE=2`, `4`, `2s` or `4s` sets it for the tests that run without the window.
 
 Mupen64Plus has two renderers, picked for each ROM:
 

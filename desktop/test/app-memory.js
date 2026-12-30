@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "netcart-memory-"));
-  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: path.resolve(romArg), mode: "offline", core: "ares", picture: 4 }));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ rom: path.resolve(romArg), mode: "offline", core: "ares", picture: "4" }));
   const app = await electron.launch({ executablePath: require(path.join(APP, "node_modules", "electron")),
     args: [APP, "--no-sandbox"], cwd: APP, env: { ...process.env, NETCART_USER_DATA: dir } });
   const win = await app.firstWindow();

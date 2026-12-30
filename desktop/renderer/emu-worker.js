@@ -100,10 +100,12 @@ async function bootAres(paths, rom, picture) {
   if (!paths.native || process.env.NETCART_CORE || !fs.existsSync(paths.native)) return null;
   try {
     const core = await boot(paths, false, rom, {}, null, true, picture);
-    if (core) { log(`emulator: native engine, picture ${picture}x`); post({ type: "core", name: "native", picture }); }
+    if (core) { log(`emulator: native engine, picture ${picture}`); post({ type: "core", name: "native", picture }); }
     return core;
   } catch (e) { log(`emulator: native engine did not start (${e && e.message})`); return null; }
 }
+
+const simpler = (picture) => (/s$/.test(picture) ? picture.slice(0, -1) : picture === "1" ? null : "1");
 
 // m.core, the player's choice: "ares", "mupen", or "auto" (ares for homebrew,
 // Mupen64Plus for commercial games).
@@ -117,10 +119,10 @@ async function start(m) {
   const ares = m.core === "ares" || (m.core !== "mupen" && isLibdragon(rom));
   if (ares && !m.aresWorks) log("emulator: native engine does not work here");
   if (ares && !m.compat && m.aresWorks) {
-    const picture = [2, 4].includes(m.picture) ? m.picture : 1;
-    M = await bootAres(paths, rom, picture);
-    if (!M && picture > 1) M = await bootAres(paths, rom, 1);
-    if (M && M.picture < m.wantedPicture) note = "The HD picture did not start with this graphics card. Playing with the original one.";
+    // what this graphics card cannot do is left out: supersampling first, then HD
+    for (let p = m.picture; !M && p; p = simpler(p)) M = await bootAres(paths, rom, p);
+    if (M && M.picture !== m.wantedPicture) note = M.picture === "1" ? "The HD picture did not start with this graphics card. Playing with the original one."
+      : "Supersampling did not start with this graphics card. Playing in HD without it.";
   }
   if (!M && m.core === "ares" && !m.compat) {
     note = paths.native && fs.existsSync(paths.native) ? (process.platform === "darwin" ? "ares could not start on this Mac (it needs graphics with Metal)." : "ares could not start on this PC (it needs Vulkan).") : "This version comes without ares.";

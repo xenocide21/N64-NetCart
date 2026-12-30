@@ -94,7 +94,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
           NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
           grep -q "round 2: picture .*drawn" load.txt
-          for p in "2 1280x480" "4 1280x960"; do   # the HD pictures
+          for p in "2 1280x480" "4 1280x960" "2s 1280x480"; do   # the HD pictures
             NETCART_PICTURE=${p% *} NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
             grep -q "round 2: picture ${p#* }, drawn" load.txt
           done

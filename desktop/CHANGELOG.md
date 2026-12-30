@@ -12,6 +12,9 @@ The window shows its version at the bottom of the launcher.
   distant signs are clear. Textures and 2D artwork keep the N64's detail. Saves
   and online play do not change. 4x needs a good graphics card. If the HD picture
   does not start, the game plays with the original one and says so.
+- **Supersampling** in two levels, also under Picture: medium draws at 4x and
+  averages down to 2x, high draws at 8x and averages down to 4x. Edges are smooth
+  and distant detail flickers less. High is for high-end graphics cards.
 - **Pictures no longer pile up in memory** when the window cannot draw for a
   while, which could end a long session with "Array buffer allocation failed".
   The game goes on without them. Earlier versions had this too, but the
