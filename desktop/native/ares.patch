@@ -1,3 +1,16 @@
+diff --git a/ares/ares/memory/fixed-allocator.cpp b/ares/ares/memory/fixed-allocator.cpp
+index 5d818109..41611817 100644
+--- a/ares/ares/memory/fixed-allocator.cpp
++++ b/ares/ares/memory/fixed-allocator.cpp
+@@ -6,7 +6,7 @@
+ 
+ namespace ares::Memory {
+ 
+-constexpr u32 fixedBufferSize = 64_MiB;
++constexpr u32 fixedBufferSize = 256_MiB;  //64 fill up in under a minute of a big game (NetCart Desktop)
+ 
+ #if defined(STATIC_ALLOCATION)
+ u8 fixedBuffer[fixedBufferSize + 64_KiB];
 diff --git a/ares/n64/cartridge/rtc.cpp b/ares/n64/cartridge/rtc.cpp
 index 9f4ad1f3..4334d040 100644
 --- a/ares/n64/cartridge/rtc.cpp
@@ -12,7 +25,7 @@ index 9f4ad1f3..4334d040 100644
  
  auto Cartridge::RTC::running() -> bool {
 diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
-index 41964d49..272908b4 100644
+index 41964d49..bdf8b462 100644
 --- a/ares/n64/cpu/cpu.cpp
 +++ b/ares/n64/cpu/cpu.cpp
 @@ -76,7 +76,7 @@ auto CPU::stepCount(u64 clocks) -> void {
@@ -67,6 +80,17 @@ index 41964d49..272908b4 100644
        return Thread::clock >= jitClockTarget;
      }
    }
+@@ -228,8 +239,8 @@ auto CPU::power(bool reset) -> void {
+   context.setMode();
+ 
+   if constexpr(Accuracy::CPU::Recompiler) {
+-    auto buffer = ares::Memory::FixedAllocator::get().tryAcquire(63_MiB);
+-    recompiler.allocator.resize(63_MiB, bump_allocator::executable, buffer);
++    auto buffer = ares::Memory::FixedAllocator::get().tryAcquire(255_MiB);
++    recompiler.allocator.resize(255_MiB, bump_allocator::executable, buffer);
+     recompiler.reset();
+   }
+ }
 diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
 index b51000d9..52eb6835 100644
 --- a/ares/n64/cpu/cpu.hpp
@@ -112,7 +136,7 @@ index b51000d9..52eb6835 100644
      std::vector<u32> emitAliasAddresses;
      std::vector<SlowPath> slowPaths;
 diff --git a/ares/n64/cpu/recompiler.cpp b/ares/n64/cpu/recompiler.cpp
-index 8158048b..f2f316dc 100644
+index 8158048b..e2deb585 100644
 --- a/ares/n64/cpu/recompiler.cpp
 +++ b/ares/n64/cpu/recompiler.cpp
 @@ -296,6 +296,7 @@ auto CPU::Recompiler::section(u32 address) -> Section* {
@@ -145,7 +169,15 @@ index 8158048b..f2f316dc 100644
        return block;
      }
    }
-@@ -859,6 +865,7 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
+@@ -348,6 +354,7 @@ auto CPU::Recompiler::block(u64 vaddr, u32 address) -> Block* {
+       alias->startAddress = aliasAddress;
+       alias->endAddress = block->endAddress;
+       alias->sectionDirty = block->sectionDirty;
++      alias->waits = false;  //the memory may have been used before
+       section->blocks[aliasIndex] = alias;
+       section->lineBlocks[sectionLineIndex(aliasAddress)] = 1;
+       return alias;
+@@ -859,6 +866,7 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
    block->vaddrPage = plan.startVaddr & ~0xfffull;
    block->startAddress = startAddress;
    block->endAddress = windowEndAddress;
