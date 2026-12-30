@@ -208,6 +208,18 @@ can play together. HD costs graphics card time: if the fps counter turns yellow,
 choose a lighter one. What a graphics card cannot start is left out, supersampling
 first, then HD, and the app says so. `NETCART_PICTURE=2`, `4`, `2s` or `4s` sets it for the tests that run without the window.
 
+### Overclocked N64
+
+The launcher's **Console speed** choice, for the ares core only. **Real N64** is the
+default. **Overclocked N64 (3x)** runs the CPU, the RSP and the cartridge bus three
+times as fast, while the CPU's timer, video and sound keep the console's time. So games
+play at their normal speed but have three times as long for each picture. Most games
+hold themselves to 30 or 20 pictures a second and only slow down less. A game can find
+out by itself, with a loop of known length against the CPU's COUNT register: 40000
+simple instructions take about 20000 ticks on a console and 6700 here. The PC has more
+to emulate: in Street Racer 64's benchmark at 60 pictures a second about twice as much.
+`NETCART_SPEED=3` sets it for the tests that run without the window.
+
 Mupen64Plus has two renderers, picked for each ROM:
 
 - **libdragon homebrew** (Naval Combat Operations, Street Racer 64, DamN64 and

@@ -98,6 +98,9 @@ jobs:
             NETCART_PICTURE=${p% *} NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
             grep -q "round 2: picture ${p#* }, drawn" load.txt
           done
+          # the overclocked console, with the graphics card a picture behind
+          NETCART_SPEED=3 NETCART_PICTURE=2 NETCART_SOFTWARE_VULKAN=1 node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64 | tee load.txt
+          grep -q "round 2: picture 1280x480, drawn" load.txt
       - name: Every released game still plays online (ares)
         working-directory: desktop
         run: NETCART_SOFTWARE_VULKAN=1 node test/games.js native/dist/netcart-ares.node

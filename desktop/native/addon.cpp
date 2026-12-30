@@ -121,7 +121,7 @@ static auto unload() -> void {
 }
 
 // 1: running; 0: the ROM was refused; -1: no usable Vulkan
-static auto load(const char* path, u32 picture, bool smooth) -> int {
+static auto load(const char* path, u32 picture, bool smooth, u32 speed) -> int {
   unload();
   host.picture = picture == 2 || picture == 4 ? picture : 1;
   ares::platform = &host;
@@ -141,6 +141,8 @@ static auto load(const char* path, u32 picture, bool smooth) -> int {
   // after the options, because each of them sets the second of these
   N::vulkan.internalUpscale = host.picture * (smooth && host.picture > 1 ? 2 : 1);   // up to 8
   N::vulkan.outputUpscale = host.picture;
+  N::vulkan.overlap = host.picture > 1 && !getenv("NETCART_NO_OVERLAP");
+  N::cpu.overclock = max(1u, min(4u, speed));
   if(!N::load(host.root, "[Nintendo] Nintendo 64 (NTSC)")) return 0;
   // ares starts Vulkan in the first frame; try it now, so the app can fall back
   N::vulkan.load(host.root); N::system._vulkanNeedsLoad = false;
@@ -164,7 +166,7 @@ static napi_value call(napi_env env, napi_callback_info info) {
   double r = 0;
   if(op != 0 && !host.root) op = -1;
   switch(op) {
-  case 0: r = load((char*)heap + a[0], a[1], a[2]); break;
+  case 0: r = load((char*)heap + a[0], a[1], a[2], a[3]); break;
   case 1: {
     host.audioFrames = min(host.audioFrames, 0x70000u);
     saveIn();

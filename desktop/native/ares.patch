@@ -1,0 +1,109 @@
+diff --git a/ares/n64/cartridge/rtc.cpp b/ares/n64/cartridge/rtc.cpp
+index 9f4ad1f3..4334d040 100644
+--- a/ares/n64/cartridge/rtc.cpp
++++ b/ares/n64/cartridge/rtc.cpp
+@@ -43,7 +43,7 @@ auto Cartridge::RTC::tick(int nsec) -> void {
+ auto Cartridge::RTC::run(bool run) -> void {
+   status.bit(7) = !run;
+   queue.remove(Queue::RTC_Tick);
+-  if(run) cpu.queueInsert(Queue::RTC_Tick, 187'500'000);
++  if(run) cpu.queueInsert(Queue::RTC_Tick, 187'500'000 * cpu.overclock);
+ }
+ 
+ auto Cartridge::RTC::running() -> bool {
+diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
+index 41964d49..2a74ecb1 100644
+--- a/ares/n64/cpu/cpu.cpp
++++ b/ares/n64/cpu/cpu.cpp
+@@ -76,7 +76,7 @@ auto CPU::stepCount(u64 clocks) -> void {
+ 
+ auto CPU::flushCount() -> void {
+   auto clocks = pendingCount();
+-  countClock += clocks << 1;
++  countClock += clocks * 2 * overclock;
+   stepCount(clocks);
+ }
+ 
+@@ -87,8 +87,14 @@ auto CPU::synchronize() -> void {
+   countClock = 0;
+   jitClockTarget = 0;
+ 
+-   vi.clock -= clocks;
+-   ai.clock -= clocks;
++  auto real = clocks;  //video and sound
++  if(overclock > 1) {
++    spareClock += clocks;
++    real = spareClock / overclock;
++    spareClock %= overclock;
++  }
++   vi.clock -= real;
++   ai.clock -= real;
+   rsp.clock -= clocks;
+   rdp.clock -= clocks;
+   pif.clock -= clocks;
+@@ -117,7 +123,9 @@ auto CPU::synchronize() -> void {
+     }
+   });
+ 
+-  stepCount((clocks - counted) >> 1);
++  auto pending = clocks - counted;
++  if(overclock > 1) countClock -= pending % (2 * overclock);  //for the next time, or the timer would fall behind
++  stepCount(pending / (2 * overclock));
+ }
+ 
+ auto CPU::setInterruptPending(u32 bit, bool value) -> void {
+diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
+index b51000d9..20af3520 100644
+--- a/ares/n64/cpu/cpu.hpp
++++ b/ares/n64/cpu/cpu.hpp
+@@ -39,7 +39,12 @@ struct CPU : Thread {
+   auto synchronize() -> void;
+   auto stepCount(u64 clocks) -> void;
+   auto flushCount() -> void;
+-  auto pendingCount() const -> u64 { return (Thread::clock - countClock) >> 1; }
++  auto pendingCount() const -> u64 { return (Thread::clock - countClock) / (2 * (s64)overclock); }
++
++  //CPU, RSP and the buses run this many times faster than the console's, while
++  //video, sound and the CPU's own timer keep the console's time (NetCart Desktop)
++  u32 overclock = 1;
++  u64 spareClock = 0;
+   auto effectiveCount() const -> u64 { return (scc.count + pendingCount()) & CountMask; }
+   auto forceSynchronize() -> void;
+   auto setInterruptPending(u32 bit, bool value) -> void;
+diff --git a/ares/n64/vulkan/vulkan.cpp b/ares/n64/vulkan/vulkan.cpp
+index 3f463a97..73bf808a 100644
+--- a/ares/n64/vulkan/vulkan.cpp
++++ b/ares/n64/vulkan/vulkan.cpp
+@@ -45,6 +45,7 @@ struct Vulkan::Implementation {
+   std::condition_variable condition;
+   u32 scanoutCount = 0;
+   u32 endCount = 0;
++  u64 drawn = 0;
+ };
+ 
+ auto Vulkan::load(Node::Object) -> bool {
+@@ -134,7 +135,11 @@ auto Vulkan::render() -> bool {
+     }
+ 
+     if(::RDP::Op(code) == ::RDP::Op::SyncFull) {
+-      implementation->processor->wait_for_timeline(implementation->processor->signal_timeline());
++      //above the console's resolution the graphics card may be one picture behind,
++      //so that it draws while the CPU emulates the next one (NetCart Desktop)
++      auto drawn = implementation->processor->signal_timeline();
++      implementation->processor->wait_for_timeline(overlap ? implementation->drawn : drawn);
++      implementation->drawn = drawn;
+       rdp.syncFull();
+     }
+ 
+diff --git a/ares/n64/vulkan/vulkan.hpp b/ares/n64/vulkan/vulkan.hpp
+index 12028204..7d77af9a 100644
+--- a/ares/n64/vulkan/vulkan.hpp
++++ b/ares/n64/vulkan/vulkan.hpp
+@@ -21,6 +21,7 @@ struct Vulkan {
+   bool weaveDeinterlacing = false;
+   u32  internalUpscale = 1;  //1, 2, 4, 8
+   bool supersampleScanout = false;
++  bool overlap = false;
+   u32  outputUpscale = supersampleScanout ? 1 : internalUpscale;
+ };
+ 

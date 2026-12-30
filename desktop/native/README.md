@@ -16,6 +16,10 @@ half the CPU time of the WebAssembly cores.
   pair of columns, because the video output has twice the columns of most games.
   With "2s" and "4s" ares draws twice as fine again, up to 8 times, and the
   graphics card averages it down (a small change to ares, in `build.sh`).
+- `ares.patch` holds the larger changes to ares. `M.speed` (1 to 4) sets
+  `cpu.overclock`: the CPU's clock is divided by it for video, sound and COUNT.
+  `vulkan.overlap`, on for every picture above 1, lets the graphics card be one
+  picture behind the CPU. `NETCART_NO_OVERLAP=1` turns that off, to compare.
 - `build.sh` fetches ares at a fixed commit and builds the addon into `dist/`;
   `scripts/vendor.js` packs it when it is there. GitHub does this
   for Windows, Linux and Intel Macs.

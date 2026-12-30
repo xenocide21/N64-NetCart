@@ -15,6 +15,13 @@ The window shows its version at the bottom of the launcher.
 - **Supersampling** in two levels, also under Picture: medium draws at 4x and
   averages down to 2x, high draws at 8x and averages down to 4x. Edges are smooth
   and distant detail flickers less. High is for high-end graphics cards.
+- **Overclocked N64.** A new setting, Console speed: Real N64 (the default, as
+  before) or Overclocked N64 (3x). The ares core then runs the console's processors
+  three times as fast, while game time, sound and the 60 fields a second stay the
+  same. Games slow down less, and a game that looks for it can run at 60 pictures a
+  second. It needs a faster PC.
+- **HD and supersampling are faster**: the graphics card draws one picture while the
+  emulator works on the next. Before, each waited for the other.
 - **Pictures no longer pile up in memory** when the window cannot draw for a
   while, which could end a long session with "Array buffer allocation failed".
   The game goes on without them. Earlier versions had this too, but the
