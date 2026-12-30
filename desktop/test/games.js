@@ -140,6 +140,7 @@ async function play(seat) {
   process.send("done");       // stays in the game until the other one is done too
   let last = false; process.on("message", () => { last = true; });
   for (let f = 0; !last && f < PATIENCE; f++) { M._or_run(); M._or_audio_clear(); esp.tick(performance.now()); await new Promise((r) => setTimeout(r, FIELD_MS)); }
+  if (M._or_unload) M._or_unload();      // as the app does: ares may still be drawing
   process.exit(0);
 }
 

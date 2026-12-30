@@ -25,6 +25,7 @@ The window shows its version at the bottom of the launcher.
 - **The ares core needs less of the processor**: it skips the console's idle
   loop, keeps the RSP's translated programs when a game switches between them, and
   copies the RSP's memory a row at a time. Games run the same.
+  Its store for translated code is four times as big (256 MB of address space).
 - `log.txt` says every 20 seconds where the time goes: emulating, waiting for the
   graphics card, and handing the picture over.
 - **Pictures no longer pile up in memory** when the window cannot draw for a
