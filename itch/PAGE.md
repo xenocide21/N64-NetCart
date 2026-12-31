@@ -38,6 +38,11 @@ The files of the GitHub release, as they are: https://github.com/xenocide21/N64-
 bring the file; for 0.6.2 it was made with `sh desktop/scripts/source.sh <file> desktop-v0.6.2`. `desktop/LICENSES.txt` says whose
 work is in the app, and is in the downloads from 0.7.0 on (0.6.2 has it in the source file only).
 
+## The browser demo
+
+The NetCart simulator (`web/simulator/README.md`, pull request 8). Upload its zip at the top, tick "This file will be played in the browser", viewport 960 x 720;
+SharedArrayBuffer support is not needed. Set the kind of project to HTML and Edit theme, Screenshots to Sidebar. Then paste the text with `demo`.
+
 ## Pictures
 
 - **Cover:** `images/cover-630x500.png`, or `cover.png` (1260 x 1000) for sharp screens. Made by `cover.js`.
