@@ -4,7 +4,7 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.7.0 (not released yet)
+## 0.7.0 (2026-12-31)
 
 - **Record your games.** Hold the right stick down for a moment, or press F9, to start
   and to stop a recording: an MP4 video with the game's picture and sound, 1440 x 1080
@@ -25,6 +25,8 @@ The window shows its version at the bottom of the launcher.
   an on-screen keyboard. Only the windows for choosing a file or folder still need a
   mouse or keyboard. The buttons that work are shown at the bottom of the window.
 - The button that closes the menu or starts a game no longer reaches the game.
+- Every download comes with the licenses of what it is made of (`LICENSES.txt`), and
+  every release with its source code.
 
 ## 0.6.2 (2026-12-30)
 
