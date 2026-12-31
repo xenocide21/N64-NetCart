@@ -98,7 +98,24 @@ node server.js 6464
 | Pause menu | Esc | Back |
 | Fullscreen | F11 | |
 
-These are the defaults. **Controls**, at the bottom of the launcher and in the
+The launcher and the menus work with a gamepad too, whatever the table above is
+changed to:
+
+| Gamepad | Launcher and menus |
+| --- | --- |
+| Left stick or D-pad | Moves the highlight; left and right change the volume |
+| A | Selects. On a text box it opens an on-screen keyboard (X deletes, Start is done) |
+| B | Back; from the pause menu, back to the game. Hold it to leave the controller test |
+| Start | Plays the highlighted ROM, or the chosen one |
+| LB / RB | Play offline, host, join |
+| LT / RT | Eight ROMs up or down |
+
+A gamepad without the standard layout uses its N64 A, B, Start, stick and D-pad.
+The windows for choosing a file or folder belong to the system and need a mouse or
+keyboard. `renderer/pad-nav.js` does this; `xvfb-run -a node test/app-pad-nav.js
+<rom>` tests it.
+
+The table shows the defaults. **Controls**, at the bottom of the launcher and in the
 pause menu, changes them:
 
 - Click a box and press the key or gamepad button you want there. A stick can go

@@ -2,13 +2,13 @@
 // The emulator runs in emu-worker.js; this file draws its frames, plays its
 // audio and sends it the controller state.
 "use strict";
-/* global host, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest */
+/* global host, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest, PadNav */
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", "in game", "error"];
 
-let settings, paths, input, controls, padTest;
+let settings, paths, input, controls, padTest, padNav;
 const rumble = new NetCartInput.Rumble();
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
@@ -36,6 +36,9 @@ async function init() {
   controls = new ControlsMenu({ input, save });
   NetCartInput.Input.models = new NetCartInput.PadModels(host.identifyPad, () => { controls.draw(); padTest.build(); });
   padTest = new PadTest({ input, names: PadNames, xid });
+  padNav = new PadNav({ input, asking: () => (controls.isOpen && controls.waiting ? controls.waiting.device : null),
+    start: async (rom) => { if (rom && rom !== settings.rom) await pickRom(rom); launch(settings.mode || "offline"); },
+    tab: (by) => { const all = $$(".mode"), at = all.findIndex((b) => b.dataset.mode === settings.mode); selectMode(all[(at + by + all.length) % all.length].dataset.mode); } });
   input.onMenu = () => { if (session && session.started) togglePause(); };
 
   $("#version").textContent = `v${paths.version}`;
@@ -99,7 +102,7 @@ async function init() {
   $("#show-fps").addEventListener("change", () => save({ showFps: $("#show-fps").checked }));
 
   addEventListener("keydown", (e) => {
-    if (padTest.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
+    if (padNav.key(e) || padTest.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.code === "F11") { e.preventDefault(); host.fullscreen(); }
   }, true);
   addEventListener("resize", fit);
@@ -182,7 +185,14 @@ function launchError(text) {
   el.textContent = text; el.hidden = !text;
 }
 
+let launching = false;
 async function launch(mode, compat) {
+  if (launching || session) return;
+  launching = true;
+  try { await startGame(mode, compat); } finally { launching = false; }
+}
+
+async function startGame(mode, compat) {
   launchError("");
   const rom = $("#rom").value;
   if (!rom) return launchError("Choose a ROM first.");
@@ -245,6 +255,7 @@ function onWorker(m) {
   switch (m.type) {
   case "started":
     session.started = true; session.port = m.port;
+    input.holdBack();
     $$(".go").forEach((b) => { b.disabled = false; });
     $("#launcher").hidden = true; $("#game").hidden = false;
     host.setTitle(session.romName.replace(/\.[^.]+$/, ""));
@@ -314,6 +325,7 @@ function togglePause(on) {
   paused = on === undefined ? !paused : on;
   $("#pause").hidden = !paused;
   input.enabled = !paused;
+  if (!paused) input.holdBack();
   // online play cannot stop the console: the others would time out
   if (session.mode === "offline") worker.postMessage({ type: "pause", on: paused });
   if (paused) $("[data-act=resume]").focus();
@@ -374,6 +386,7 @@ function pictureBack() {
 
 function tick() {
   requestAnimationFrame(tick);
+  padNav.poll();
   if (!session || !session.started || !worker) return;
   const p = input.read();
   worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay,

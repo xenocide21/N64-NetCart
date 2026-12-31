@@ -70,6 +70,7 @@ class Input {
     this.enabled = true;
     this.onMenu = null;
     this.menuWasDown = false;
+    Input.heldBack = new Map();          // gamepad index -> its buttons that do not count yet
     addEventListener("keydown", (e) => {
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (this.enabled && this.keys[e.code] || FIXED_KEYS.includes(e.code)) e.preventDefault();
@@ -78,6 +79,18 @@ class Input {
     });
     addEventListener("keyup", (e) => this.down.delete(e.code));
     addEventListener("blur", () => this.down.clear());
+  }
+
+  // The button that closed a menu or started the game is still down: it does not
+  // count in the game until it was let go.
+  holdBack() {
+    for (const gp of Input.gamepads()) Input.heldBack.set(gp.index, new Set(gp.buttons.flatMap((b, i) => (b.pressed ? [i] : []))));
+  }
+  static isHeldBack(gp, i) {
+    const held = Input.heldBack && Input.heldBack.get(gp.index);
+    if (!held || !held.has(+i)) return false;
+    if (gp.buttons[i] && gp.buttons[i].pressed) return true;
+    held.delete(+i); return false;
   }
 
   // the browser's gamepads, and the ones xid.js reads by itself
@@ -121,6 +134,7 @@ class Input {
       const stick = { STICK_UP: 0, STICK_DOWN: 0, STICK_LEFT: 0, STICK_RIGHT: 0 };
       for (const [source, action] of Object.entries(this.padMap(gp.id))) {
         const v = strength(gp, source);
+        if (source[0] === "b" && Input.isHeldBack(gp, source.slice(1))) continue;
         if (action in stick) stick[action] = Math.max(stick[action], v);
         else if (N64[action] !== undefined && this.isOn(gp, source, v)) mask |= 1 << N64[action];
       }
@@ -142,7 +156,7 @@ class Input {
     return source[0] === "b" ? !!(gp.buttons[source.slice(1)] || {}).pressed : v > PRESSED;
   }
   menuDown() {
-    return Input.gamepads().some((gp) => Object.entries(this.padMap(gp.id)).some(([s, a]) => a === "MENU" && this.isOn(gp, s)));
+    return Input.gamepads().some((gp) => Object.entries(this.padMap(gp.id)).some(([s, a]) => a === "MENU" && this.isOn(gp, s) && !(s[0] === "b" && Input.isHeldBack(gp, s.slice(1)))));
   }
 }
 
@@ -184,7 +198,7 @@ function readPads(atRest) {
     if (Input.models && Input.models.waiting(gp)) continue;
     const motor = gp.vibrationActuator, effects = (motor && motor.effects) || [];
     out.push({ index: gp.index, id: gp.id, standard: gp.mapping === "standard",
-               buttons: gp.buttons.map((b) => (atRest ? { v: 0, p: false } : { v: b.value, p: b.pressed })), axes: gp.axes.map((a) => (atRest ? 0 : a)),
+               buttons: gp.buttons.map((b, i) => (atRest || Input.isHeldBack(gp, i) ? { v: 0, p: false } : { v: b.value, p: b.pressed })), axes: gp.axes.map((a) => (atRest ? 0 : a)),
                pressure: gp.pressure || null, known: (Input.models && Input.models.get(gp)) || null, motors: !!motor, triggerMotors: effects.includes("trigger-rumble") });
   }
   return out;

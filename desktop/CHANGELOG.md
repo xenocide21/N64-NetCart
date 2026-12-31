@@ -4,6 +4,16 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.7.0 (not released yet)
+
+- **The whole app works with a gamepad.** The stick or D-pad moves a highlight, A
+  selects, B goes back. In the menu that Back opens, B or Back returns to the game.
+  In the launcher, Start plays the highlighted ROM, LB and RB change between
+  offline, host and join, and LT and RT skip through the ROM list. Text boxes open
+  an on-screen keyboard. Only the windows for choosing a file or folder still need a
+  mouse or keyboard. The buttons that work are shown at the bottom of the window.
+- The button that closes the menu or starts a game no longer reaches the game.
+
 ## 0.6.2 (2026-12-30)
 
 - **The menu is silent again.** In 0.6.1, opening the menu in an offline game left a

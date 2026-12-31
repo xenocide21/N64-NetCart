@@ -148,6 +148,19 @@ th { color: var(--muted); font-weight: 600; font-size: 13px; }
 .dot { fill: var(--accent); }
 code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 
+/* ---------- with a gamepad (pad-nav.js) ---------- */
+.pad-nav #launcher :focus, .pad-nav .overlay :focus { outline: 3px solid #ffd35c; outline-offset: 2px; }
+.pad-nav #launcher .rom-item:focus { outline-offset: -3px; background: var(--panel-2); }
+.controls-table tbody button { scroll-margin-top: 56px; }   /* not under the table's head */
+#pad-hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 20; white-space: pre; pointer-events: none;
+  background: rgba(10,16,28,.95); border: 1px solid var(--line); border-radius: 999px; padding: 4px 16px; font-size: 13px; }
+.pad-pick .picked { border-color: var(--accent); background: #15233d; }
+.dialog.pad-keys { width: min(640px, 94vw); }
+.typed { display: block; min-height: 44px; padding: 9px 12px; background: var(--bg); border: 1px solid var(--accent); border-radius: 8px; font-size: 18px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.keys { display: flex; flex-direction: column; gap: 6px; }
+.key-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.key-row .btn { padding: 9px 4px; text-align: center; }
+
 /* smaller windows: even columns, one-line mode tabs, less padding */
 @media (max-width: 1000px) {
   #launcher { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 16px 18px 12px; gap: 12px 14px; }

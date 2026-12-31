@@ -117,6 +117,9 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright
           node scripts/vendor.js && xvfb-run -a node test/app-memory.js ../tools/naval_net.z64
+      - name: The launcher and the menus work with a gamepad
+        working-directory: desktop
+        run: xvfb-run -a node test/app-pad-nav.js ../tools/naval_net.z64
       - name: Build AppImage and tar.gz
         working-directory: desktop
         run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never
