@@ -1,8 +1,8 @@
 # itch.io page: NetCart Desktop
 
 Everything for the app's own page on itch.io, so that players can update it without downloading a game again.
-Paste the output of `python3 itch/build.py` into the Description box's HTML view (`<>`). Add `0.7.0` once that version is out, and
-`demo` once the browser demo is on the page: `python3 itch/build.py demo 0.7.0`.
+Paste the output of `python3 itch/build.py` into the Description box's HTML view (`<>`). The page has both parts since 0.7.0:
+`python3 itch/build.py demo 0.7.0`.
 
 ## Settings
 
@@ -12,7 +12,7 @@ Paste the output of `python3 itch/build.py` into the Description box's HTML view
 | Project URL | netcart-desktop |
 | Short description | A free Nintendo 64 emulator for homebrew, with an HD picture and online play for up to four |
 | Classification | Tool |
-| Kind of project | HTML once there is the demo, Downloadable until then |
+| Kind of project | HTML, for the browser demo |
 | Release status | Released |
 | **Pricing** | **No payments.** Not "$0 or donate": the MAME license of angrylion's RDP Plus forbids commercial use, and its FAQ counts donations as that |
 | Tags | nintendo-64, n64, emulator, homebrew, multiplayer, online, retro, open-source, gamepad, libdragon |
@@ -47,6 +47,7 @@ SharedArrayBuffer support is not needed. Set the kind of project to HTML and Edi
 
 - **Cover:** `images/cover-630x500.png`, or `cover.png` (1260 x 1000) for sharp screens. Made by `cover.js`.
 - **Screenshots:** `images/01-…` onwards, in that order. `shots.js` takes those of the app itself; take them again when the launcher changes.
+  03 to 05 were taken by hand in 0.7.0: F9 while the game runs (Show FPS off), then Recordings in the launcher, with videos of both games.
 - An HTML project hides the screenshots: Edit theme, Screenshots, Sidebar brings them back.
 
 ## For the next version
