@@ -315,7 +315,10 @@ function togglePause(on) {
   $("#pause").hidden = !paused;
   input.enabled = !paused;
   // online play cannot stop the console: the others would time out
-  if (session.mode === "offline") worker.postMessage({ type: "pause", on: paused });
+  if (session.mode === "offline") {
+    worker.postMessage({ type: "pause", on: paused });
+    if (audio) audio.node.port.postMessage({ paused });
+  }
   if (paused) $("[data-act=resume]").focus();
 }
 
@@ -392,7 +395,7 @@ async function startAudio(rate) {
     await ac.audioWorklet.addModule("audio-worklet.js");
     const node = new AudioWorkletNode(ac, "ring-player", { numberOfInputs: 0, outputChannelCount: [2] });
     node.connect(ac.destination);
-    node.port.postMessage({ volume: settings.volume });
+    node.port.postMessage({ volume: settings.volume, paused: paused && session.mode === "offline" });
     // the sound goes straight from the emulator's thread to the player: drawing here must not hold it up
     const { port1, port2 } = new MessageChannel();
     node.port.postMessage({ port: port1 }, [port1]);

@@ -4,6 +4,14 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.6.2-test.1
+
+- **The pause menu is silent.** Since 0.6.1-test.1, opening the menu in an offline game left a
+  repeating noise: the sound player took the pause for a slow emulator and played the
+  last few milliseconds over and over. Now the sound stops with the game and goes on
+  where it was. If the emulator hangs, the sound also stops within half a second.
+  `node test/audio-pause.js` checks it.
+
 ## 0.6.1 (2026-12-30)
 
 - **Music keeps its pitch when the emulator is held up.** The sound player used to

@@ -345,6 +345,7 @@ node test/native-load.js native/dist/netcart-ares.node <ROM>   # the ares core l
 node test/games.js <core>                           # every released NetCart game plays online: once for each core (its first lines say how)
 xvfb-run -a node test/app-memory.js <ROM>           # memory stays flat at 4x: in sight, minimized and with the window stuck
 node test/audio-slow.js                             # the sound stays whole below full speed
+node test/audio-pause.js                            # the sound stops with the game, and comes back without a click
 ```
 
 ## Known limits
