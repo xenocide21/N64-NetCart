@@ -113,6 +113,7 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright
           node scripts/vendor.js && xvfb-run -a node test/app-memory.js ../tools/naval_net.z64
+          xvfb-run -a node test/app-pause.js ../tools/naval_net.z64    # the menu is silent
       - name: Build AppImage and tar.gz
         working-directory: desktop
         run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never

@@ -15,6 +15,7 @@ const TARGET = ms(100);                          // sound to keep in hand
 const LOW = ms(65), HIGH = ms(160);              // below: play some twice; above: leave some out
 const FADE = ms(8);                              // each join
 const SHORTEST = ms(4), LONGEST = ms(25);        // how much is repeated or left out at a time
+const WAIT = ms(120);                            // nothing new for this long: let the sound end
 const SIZE = 1 << 16, MASK = SIZE - 1;           // stereo frames, about 1.5 s; what was played stays for a while
 const MOST = SIZE >> 1;                          // more than this is dropped
 
@@ -23,7 +24,7 @@ class RingPlayer extends AudioWorkletProcessor {
     super();
     this.l = new Float32Array(SIZE); this.r = new Float32Array(SIZE);
     this.here = new Float32Array(FADE); this.there = new Float32Array(LONGEST + FADE);
-    this.volume = 1;
+    this.volume = 1; this.paused = false;
     this.joins = this.dry = this.time = 0;       // for log.txt, every 20 seconds
     this.clear();
     for (let i = 0; i < 20; i++) this.match(-1, LONGEST);   // so that it is compiled before it is needed
@@ -33,15 +34,18 @@ class RingPlayer extends AudioWorkletProcessor {
     this.read = this.write = 0;                  // these only grow; & MASK gives the place
     this.filling = true; this.gain = 0;          // gain: silence and sound meet softly
     this.fade = 0; this.other = 0;               // a join: frames left of it, and where the old sound goes on
+    this.since = 0;                              // frames since new sound came
     this.rest = 0;                               // frames until the next join may come
   }
   take(m) {
     if (m.port) m.port.onmessage = (e) => this.take(e.data);     // straight from the emulator's thread
     if (m.volume !== undefined) this.volume = m.volume;
+    if (m.paused !== undefined) this.paused = m.paused;
     if (m.clear) this.clear();
     if (m.samples) this.push(m.samples);
   }
   push(s) {
+    this.since = 0;
     const n = s.length >> 1;
     for (let i = 0; i < n; i++, this.write++) {
       this.l[this.write & MASK] = s[i * 2] / 32768; this.r[this.write & MASK] = s[i * 2 + 1] / 32768;
@@ -81,10 +85,11 @@ class RingPlayer extends AudioWorkletProcessor {
       this.joins = this.dry = this.time = 0;
     }
     if (this.filling && fill >= TARGET) this.filling = false;
-    if (this.filling) { L.fill(0); R.fill(0); return true; }
+    if (this.filling || (this.paused && this.gain <= 0)) { L.fill(0); R.fill(0); return true; }
+    this.since += L.length;
 
     if (!this.fade && this.rest <= 0) {
-      if (fill < LOW && fill > FADE + L.length && this.read > LONGEST) {
+      if (fill < LOW && this.since < WAIT && fill > FADE + L.length && this.read > LONGEST) {
         this.join(-this.match(-1, LONGEST));
         this.rest = Math.max(0, fill - ms(30));                  // the less there is, the sooner the next
       } else if (fill > HIGH) {
@@ -105,7 +110,7 @@ class RingPlayer extends AudioWorkletProcessor {
         x += (l[b] - x) * t; y += (r[b] - y) * t;
       }
       // in softly after silence, and out softly before it
-      this.gain = Math.min(1, this.gain + 1 / FADE);
+      this.gain = this.paused ? Math.max(0, this.gain - 1 / FADE) : Math.min(1, this.gain + 1 / FADE);
       const g = Math.min(this.gain, left / FADE) * this.volume;
       L[i] = x * g; R[i] = y * g;
     }

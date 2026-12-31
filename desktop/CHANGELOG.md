@@ -4,6 +4,12 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.6.2 (not released yet)
+
+- **The menu is silent again.** In 0.6.1, opening the menu in an offline game left a
+  buzzing noise: the sound player kept repeating the last few milliseconds. It now
+  goes quiet at once, and also ends the sound if the emulator ever stands still.
+
 ## 0.6.1 (2026-12-30)
 
 - **Music keeps its pitch when the emulator is held up.** The sound player used to
