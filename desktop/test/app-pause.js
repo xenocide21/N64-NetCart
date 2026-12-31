@@ -22,7 +22,10 @@ const APP = path.resolve(__dirname, ".."), sleep = (ms) => new Promise((r) => se
   await win.click("[data-go=offline]");
   await win.waitForSelector("#game:not([hidden])", { timeout: 60000 });
   let before = 0;
-  for (let i = 0; i < 60 && before < 0.01; i++) { await sleep(1000); before = await loud(); }
+  for (let i = 0; i < 60 && before < 0.01; i++) {
+    if (i % 4 === 3) { await win.keyboard.down("Enter"); await sleep(150); await win.keyboard.up("Enter"); }   // some games are silent until Start
+    await sleep(1000); before = await loud();
+  }
   await win.keyboard.press("Escape"); await sleep(1500);      // the window it listens to is 0.74 s long
   const open = await win.evaluate(() => !document.querySelector("#pause").hidden), menu = await loud();
   await win.keyboard.press("Escape"); 

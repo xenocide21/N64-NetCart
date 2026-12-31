@@ -51,6 +51,8 @@ jobs:
         run: node desktop/test/controllers.js
       - name: Sound keeps its pitch and has no gaps when the emulator is slow
         run: node desktop/test/audio-slow.js
+      - name: Sound stops when the game does
+        run: node desktop/test/audio-pause.js
       - name: Install
         working-directory: desktop
         run: npm ci
@@ -105,6 +107,8 @@ jobs:
         run: NETCART_SOFTWARE_VULKAN=1 node test/games.js native/dist/netcart-ares.node
       - name: Sound keeps its pitch and has no gaps when the emulator is slow
         run: node desktop/test/audio-slow.js
+      - name: Sound stops when the game does
+        run: node desktop/test/audio-pause.js
       - name: Install
         working-directory: desktop
         run: npm ci
@@ -113,7 +117,6 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright
           node scripts/vendor.js && xvfb-run -a node test/app-memory.js ../tools/naval_net.z64
-          xvfb-run -a node test/app-pause.js ../tools/naval_net.z64    # the menu is silent
       - name: Build AppImage and tar.gz
         working-directory: desktop
         run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never
@@ -165,6 +168,8 @@ jobs:
         run: node -e 'const m = require("./desktop/native/dist/netcart-ares.node"); if (!m.call || !m.heap) process.exit(1)'
       - name: Sound keeps its pitch and has no gaps when the emulator is slow
         run: node desktop/test/audio-slow.js
+      - name: Sound stops when the game does
+        run: node desktop/test/audio-pause.js
       - name: Install
         working-directory: desktop
         run: npm ci
