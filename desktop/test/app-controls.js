@@ -2,6 +2,7 @@
 // gamepads and a pretend original Xbox controller on USB.
 //   xvfb-run -a node test/app-controls.js [out dir]
 // APP_EXE=<packaged program> tests a finished build instead of the source.
+// SLOW=<ms> makes each picture take that long, as on a busy machine.
 "use strict";
 const { _electron: electron } = require("playwright");
 const fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
@@ -10,7 +11,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(OUT, { recursive: true });
 
 // runs in the window, before the app's own code
-function pretend() {
+function pretend(slow) {
+  if (slow) { const next = window.requestAnimationFrame; window.requestAnimationFrame = (f) => next.call(window, () => setTimeout(f, slow)); }
   const button = () => ({ value: 0, pressed: false });
   window.pads = [];
   window.addPad = (id, mapping, axes, buttons = 17) => {
@@ -45,13 +47,16 @@ function pretend() {
   const win = await app.firstWindow();
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
-  await app.context().addInitScript(pretend);
+  await app.context().addInitScript(pretend, +process.env.SLOW || 0);
   await win.reload(); await win.waitForFunction(() => document.querySelector("#version").textContent);
+  // The app looks at the gamepads once a picture, and a busy machine takes long over one:
+  // wait for the time and for three pictures.
+  const settle = async (ms) => { await sleep(ms); await win.evaluate(() => new Promise((ok) => { let n = 3; const f = () => (n-- ? requestAnimationFrame(f) : ok()); f(); })); };
   const settings = () => JSON.parse(fs.readFileSync(file, "utf8"));
   const chips = (row, device) => win.$$eval(`[data-row=${row}] .chip[data-device=${device}] .set`, (a) => a.map((x) => x.textContent));
   const message = () => win.textContent("#controls-message");
-  const tap = async (p, b) => { await win.evaluate(([p, b]) => window.press(p, b, 1), [p, b]); await sleep(80); await win.evaluate(([p, b]) => window.press(p, b, 0), [p, b]); await sleep(80); };
-  const push = async (p, a, v, rest = 0) => { await win.evaluate(([p, a, v]) => { window.pads[p].axes[a] = v; }, [p, a, v]); await sleep(80); await win.evaluate(([p, a, v]) => { window.pads[p].axes[a] = v; }, [p, a, rest]); await sleep(80); };
+  const tap = async (p, b) => { await win.evaluate(([p, b]) => window.press(p, b, 1), [p, b]); await settle(80); await win.evaluate(([p, b]) => window.press(p, b, 0), [p, b]); await settle(80); };
+  const push = async (p, a, v, rest = 0) => { await win.evaluate(([p, a, v]) => { window.pads[p].axes[a] = v; }, [p, a, v]); await settle(80); await win.evaluate(([p, a, v]) => { window.pads[p].axes[a] = v; }, [p, a, rest]); await settle(80); };
   const read = () => win.evaluate(() => { const r = input.read(); return [r.mask, r.ax, r.ay]; });
 
   // ---- keyboard
@@ -69,7 +74,7 @@ function pretend() {
   await win.click("[data-row=B] [data-device=key].chip .remove"); assert.deepStrictEqual(await chips("B", "key"), []);
   const stored = settings().keys;
   assert.deepStrictEqual([stored.KeyW, stored.Space, stored.KeyO, stored.KeyU], ["A", "A", "", ""]);
-  await win.keyboard.down("KeyW"); await sleep(60);
+  await win.keyboard.down("KeyW"); await settle(60);
   assert.strictEqual(await win.$$eval(".chip.on", (a) => a.length), 1); assert.deepStrictEqual(await read(), [1, 0, 0]);
   await win.keyboard.up("KeyW");
   await win.click("#default-keys"); assert.deepStrictEqual(await chips("A", "key"), ["U"]); assert.deepStrictEqual(settings().keys, {});
@@ -84,7 +89,7 @@ function pretend() {
   await win.click("[data-row=B] [data-device=pad].chip .set"); await tap(0, 1);
   assert.deepStrictEqual(await chips("B", "pad"), ["B"]); assert.deepStrictEqual(await chips("C_DOWN", "pad"), ["Right stick down"]);
   await win.screenshot({ path: path.join(OUT, "controls.png") });
-  await win.click("#set-pad"); await sleep(50);
+  await win.click("#set-pad"); await settle(50);
   await win.screenshot({ path: path.join(OUT, "controls-asking.png") });
   for (const b of [2, 3, 4, 5, 6, 8]) await tap(0, b);                             // A B Z R L Start
   for (const [a, v] of [[1, -1], [1, 1], [0, -1], [0, 1]]) await push(0, a, v);    // stick
@@ -99,7 +104,7 @@ function pretend() {
   // ---- a gamepad without a standard layout: a trigger that rests at one end, a D-pad on an axis
   await win.evaluate(() => window.addPad("Old Pad (Vendor: 1111 Product: 2222)", "", [0, 0, 0, -1, 0, 0, 0, 0, 0, 3.29], 12));
   await tap(1, 0); assert.strictEqual(await win.textContent("#pad-name"), "Old Pad");
-  await win.click("[data-row=Z] [data-device=pad].chip .set"); await sleep(100); await push(1, 3, 1, -1);
+  await win.click("[data-row=Z] [data-device=pad].chip .set"); await settle(100); await push(1, 3, 1, -1);
   assert.deepStrictEqual(await chips("Z", "pad"), ["Axis 4 +"]);
   await win.click("[data-row=D_LEFT] [data-device=pad] .set, [data-row=D_LEFT] td:nth-child(3) button"); await push(1, 9, 0.714, 3.29);  // again, by pressing
   assert.deepStrictEqual(await chips("D_LEFT", "pad"), ["D-pad left"]);
@@ -117,21 +122,21 @@ function pretend() {
 
   // ---- test page: a pad without pressure
   const verdict = () => win.textContent("#pad-test-verdict");
-  await win.click("#show-pad-test"); await sleep(100);
+  await win.click("#show-pad-test"); await settle(100);
   assert.match(await verdict(), /Press A, B, X, Y slowly/);
   for (let n = 0; n < 3; n++) for (const b of [0, 1, 2, 3]) await tap(0, b);
   assert.match(await verdict(), /^No: A, B, X, Y only say on or off\.$/);
-  for (const v of [0.3, 0.7, 1, 0]) { await win.evaluate((v) => window.press(0, 7, v), v); await sleep(50); }
+  for (const v of [0.3, 0.7, 1, 0]) { await win.evaluate((v) => window.press(0, 7, v), v); await settle(50); }
   assert.match(await verdict(), /triggers do have pressure/);
   await win.screenshot({ path: path.join(OUT, "pad-test-no.png") });
 
   // ---- an original Xbox controller: in use by another program, then free
-  await win.evaluate(() => { window.usbBusy = true; window.plugXid(true); }); await sleep(500);
+  await win.evaluate(() => { window.usbBusy = true; window.plugXid(true); }); await settle(500);
   assert(await win.isVisible("#pad-test-blocked"));
-  await win.evaluate(() => { window.usbBusy = false; }); await win.click("#pad-test-again"); await sleep(200);
+  await win.evaluate(() => { window.usbBusy = false; }); await win.click("#pad-test-again"); await settle(200);
   assert(!await win.isVisible("#pad-test-blocked"));
   //           size  bits  A   B  X  Y  Blk Wht LT  RT  LX       LY         RX    RY
-  await win.evaluate(() => window.sendXid([0, 20, 0x11, 0, 90, 0, 0, 0, 200, 0, 0, 40, 0xff, 0x7f, 0, 0x80, 0, 0, 0, 0])); await sleep(100);
+  await win.evaluate(() => window.sendXid([0, 20, 0x11, 0, 90, 0, 0, 0, 200, 0, 0, 40, 0xff, 0x7f, 0, 0x80, 0, 0, 0, 0])); await settle(100);
   assert.match(await verdict(), /^Yes/);
   assert.match(await win.textContent("#pad-test-name"), /Xbox controller .original./);
   assert.match(await win.textContent("#pad-test-kind"), /045e:0289/);
@@ -140,24 +145,24 @@ function pretend() {
   const value = Object.fromEntries(rows);
   assert.deepStrictEqual([value.A, value.Black, value.White, value.RT, value.Start, value["D-pad up"]], ["90", "200", "0", "40", "255", "255"]);
   assert.deepStrictEqual(await read(), [1 | 1 << 13 | 1 << 3 | 1 << 4, 23170, 23170]);     // it plays, too: A, R, Start, D-pad up, stick right and down
-  await win.click("#pad-test-rumble"); await sleep(100);
-  assert.deepStrictEqual(await win.evaluate(() => window.sentXid[0]), [0, 6, 0, 204, 0, 128]); await sleep(700);
+  await win.click("#pad-test-rumble"); await settle(100);
+  assert.deepStrictEqual(await win.evaluate(() => window.sentXid[0]), [0, 6, 0, 204, 0, 128]); await settle(700);
   assert.deepStrictEqual(await win.evaluate(() => window.sentXid.at(-1)), [0, 6, 0, 0, 0, 0]);
-  await win.evaluate(() => window.plugXid(false)); await sleep(100);
+  await win.evaluate(() => window.plugXid(false)); await settle(100);
   assert.strictEqual(await win.evaluate(() => NetCartInput.Input.gamepads().length), 1);
 
   // ---- a wired Xbox 360 pad on a Mac, which has no driver for it
   await win.evaluate(() => { sessionStorage.mac360 = 1; }); await win.reload(); await win.waitForFunction(() => document.querySelector("#version").textContent);
-  await win.evaluate(() => window.plugXid(true)); await sleep(500);
-  await win.click("#show-pad-test"); await sleep(100);
+  await win.evaluate(() => window.plugXid(true)); await settle(500);
+  await win.click("#show-pad-test"); await settle(100);
   assert.deepStrictEqual(await win.evaluate(() => window.sentXid[0]), [1, 3, 6]);
   assert.strictEqual(await win.textContent("#pad-test-name"), "Rock Candy Gamepad");
   //                                              size  Up+Start  RB+A  LT  RT  LX right   LY up       RX    RY
-  await win.evaluate(() => window.sendXid([0, 20, 0x11, 0x12, 0, 128, 0xff, 0x7f, 0xff, 0x7f, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0])); await sleep(100);
+  await win.evaluate(() => window.sendXid([0, 20, 0x11, 0x12, 0, 128, 0xff, 0x7f, 0xff, 0x7f, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0])); await settle(100);
   const pad = await win.evaluate(() => { const g = NetCartInput.Input.gamepads()[0]; return { on: g.buttons.flatMap((b, i) => (b.pressed ? [i] : [])), rt: Math.round(g.buttons[7].value * 255), axes: g.axes.map((a) => Math.round(a * 100)), pressure: g.pressure }; });
   assert.deepStrictEqual(pad, { on: [0, 5, 7, 9, 12], rt: 128, axes: [100, -100, 0, 100], pressure: null });
   await win.screenshot({ path: path.join(OUT, "pad-test-mac360.png") });
-  await win.evaluate(() => { window.sentXid.length = 0; }); await win.click("#pad-test-rumble"); await sleep(100);
+  await win.evaluate(() => { window.sentXid.length = 0; }); await win.click("#pad-test-rumble"); await settle(100);
   assert.deepStrictEqual(await win.evaluate(() => window.sentXid[0]), [0, 8, 0, 204, 128, 0, 0, 0]);
 
   assert.deepStrictEqual(errors, []);
