@@ -1,0 +1,82 @@
+<!-- demo -->
+<p><strong>Try NetCart right here:</strong> the demo at the top of this page runs up to four little Nintendo 64s in your browser. Switch them on and watch them find each other. It is a simulation made for the web; the app below is the real thing.</p>
+
+<!-- /demo -->
+<p><strong>Nintendo 64 homebrew on your PC, in HD, and online with up to four players.</strong></p>
+
+<p>NetCart Desktop is a free N64 emulator for Windows, Linux and Intel Macs. Point it at a folder with your ROMs, pick a game, press Start. It was made for new games for the old console, the ones people still write today, and for playing them together.</p>
+
+<h2>What it does</h2>
+<ul>
+  <li><strong>Online play:</strong> one player hosts, the others join, and you meet in the game's own menu. No account, no server of ours in between. It works in games made for NetCart (see below).</li>
+  <li><strong>HD picture:</strong> the 3D of homebrew drawn with two or four times the lines, up to 1280 x 960 in most games. Or supersampling, for smooth edges. Or the original picture, as the console draws it.</li>
+  <!-- 0.7.0 -->
+  <li><strong>Record your games, new in 0.7.0:</strong> hold the right stick down or press F9 for an MP4 video with sound. With quick capture on, press the right stick or F8 to save the last 15, 30 or 60 seconds.</li>
+  <li><strong>Made for the couch, new in 0.7.0:</strong> the launcher and the menus work with a gamepad, with an on-screen keyboard for typing.</li>
+  <!-- /0.7.0 -->
+  <li><strong>Two engines:</strong> ares runs homebrew on your graphics card. Mupen64Plus takes the rest, and steps in where ares cannot run. The app picks one for each game, or you do.</li>
+  <li><strong>Your ROMs in a list:</strong> every N64 ROM in a folder and its subfolders, with search. Games with online play have a NetCart tag.</li>
+  <li><strong>Your controller, your buttons:</strong> click a box, press the button you want there. Every gamepad model keeps its own layout. It knows 536 controllers by name, and has a test page for buttons, sticks and rumble.</li>
+  <li><strong>Analog triggers and rumble in N64 games:</strong> with OPX, for homebrew that supports it.</li>
+  <li><strong>Saves on disk within a second</strong>, in the common .srm format, one for each game, the same for both engines.</li>
+</ul>
+
+<h2>Games for it</h2>
+<p><strong>No games are included.</strong> These two are free and play online:</p>
+<ul>
+  <li><a href="https://xenocide21.itch.io/street-racer-64">Street Racer 64</a>: open-world street racing, with quick races for four or the campaign together in one city</li>
+  <li><a href="https://xenocide21.itch.io/naval-combat-operations">Naval Combat Operations</a>: WWII ship battles for two to four players</li>
+</ul>
+<p>Get the ROM (.z64) from their pages. Other N64 ROMs run too, without online play. Homebrew made with libdragon is what we test the most. Please use only ROMs that you have the right to use, and do not ask for others in the comments.</p>
+
+<h2>Update it here, keep your games</h2>
+<p>Our games' PC downloads bring NetCart Desktop along. From now on you can get new versions of it here, without downloading the games again. Install or unzip it, choose your ROM once, and play on: settings and saves are kept outside the program, so they stay. A save is named after its ROM file, so do not rename that.</p>
+
+<h2>Downloads</h2>
+<ul>
+  <li><strong>Windows:</strong> the installer (Setup.exe), or the zip: unzip it and run <em>NetCart Desktop.exe</em>.</li>
+  <li><strong>Linux:</strong> the AppImage: make it executable and run it. Or the tar.gz: unpack it and run <em>netcart-desktop</em>.</li>
+  <li><strong>Mac with an Intel processor:</strong> the disk image (.dmg). Open it and drag the app to Applications.</li>
+  <li><strong>Source code:</strong> only for those who want to look inside, or build it themselves.</li>
+</ul>
+<p><strong>You need</strong> a 64-bit PC (x86-64), about 400 MB of disk space, and for full speed and HD a graphics card with a current Vulkan driver. HD (4x) and supersampling ask more of it: if the fps counter turns yellow, choose a lighter picture. On Linux, ares needs a distribution from about 2022 on (Ubuntu 22.04, Debian 12, a current SteamOS).</p>
+
+<p><strong>Windows will ask whether you trust it.</strong> The app is not code-signed, so the first time SmartScreen says "Windows protected your PC": click <strong>More info</strong>, then <strong>Run anyway</strong>. Allow it through the firewall when asked, for online play.</p>
+<p><strong>Mac, the first start:</strong> right-click the app and choose Open, because it has no Apple signature. From macOS 15, try to open it once, then allow it under System Settings, Privacy &amp; Security. It needs macOS 12 or newer. It has run on one old Mac mini, slowly (about 10 fps), because that one's graphics have no Metal and ares needs it. We have not heard yet how ares does on a newer Mac, so tell us!</p>
+<p><strong>Linux:</strong> if it closes at once on Ubuntu 24.04 or later, start it with <em>--no-sandbox</em>.</p>
+
+<h2>Playing online</h2>
+<ol>
+  <li>Everybody opens the same version of the same game.</li>
+  <li>One player chooses <strong>Host online game</strong> and gives the others the address. At home, the app shows it. Over the internet it is your public IP address, and your router has to forward UDP port 6464 to your PC.</li>
+  <li>The others choose <strong>Join online game</strong> and type that address. They need no port forwarding.</li>
+  <li>In the game, open the NETCART menu: the host opens a lobby, the others find it there.</li>
+</ol>
+
+<h2>Controls</h2>
+<ul>
+  <li><strong>Gamepad:</strong> left stick, D-pad, A and X for the N64's A and B, left trigger for Z, right stick for the C buttons, bumpers for L and R. Back opens the menu.</li>
+  <li><strong>Keyboard:</strong> W A S D for the stick, U and O for A and B, Space for Z, Q and E for L and R, I J K L for the C buttons, arrow keys for the D-pad, Enter for Start. Esc opens the menu, F11 is fullscreen.</li>
+</ul>
+<p>All of it can be changed under <em>Controls</em>, except Esc and F11.</p>
+
+<h2>What is NetCart?</h2>
+<p>A plan for a real thing: an adapter between the N64 and the game cartridge that links up to four consoles over its own Wi-Fi, with no PC and no router. The specification is finished and open; no hardware has been built yet. NetCart Desktop has it built in, so games for it can be written and played today. Making an N64 game? The driver is a few files for libdragon: <a href="https://github.com/xenocide21/N64-NetCart">github.com/xenocide21/N64-NetCart</a>.</p>
+<p>OPX, the Orion Peripheral Expansion, is its sister project for the port under the console: <a href="https://github.com/xenocide21/Orion-Peripheral-Expansion">github.com/xenocide21/Orion-Peripheral-Expansion</a>.</p>
+
+<h2>Free, and it stays free</h2>
+<p>No price, no ads, no donations. Parts of the emulator may only be passed on free of charge, and that suits us fine. If you like it, tell a friend, or play a round together.</p>
+
+<h2>Credits, licenses and source code</h2>
+<p>NetCart Desktop is by Xenocide21, made in my free time with AI assistance (Claude), under the MIT License. The hard part, emulating a Nintendo 64, is the work of others. <strong>Thank you!</strong></p>
+<ul>
+  <li><a href="https://ares-emu.net">ares</a> by the ares team, Near and others (ISC), with paraLLEl-RDP by Themaister (MIT). Changed by us for speed, supersampling and NetCart.</li>
+  <li>Mupen64Plus-Next by the Mupen64Plus team, m4xw and contributors, with GLideN64 by gonetz and the GLideN64 team (GNU GPL, version 2). Changed by Orion and by us.</li>
+  <li>angrylion's RDP Plus by angrylion, Ville Linde, MooglyGuy, ata4 and others (MAME license, not for commercial use), and the CXD4 RSP by Iconoclast (CC0).</li>
+  <li><a href="https://orion.frjoga.com">Orion</a> by Frank Gallucci (MIT): the build of Mupen64Plus that ours comes from, and the logo.</li>
+  <li>Electron (MIT) with Chromium, MoltenVK on the Mac (Apache 2.0), and the list of controllers from SDL (zlib license).</li>
+</ul>
+<p>The complete source code, with all changes and all license texts, is among the downloads, and on <a href="https://github.com/xenocide21/N64-NetCart">GitHub</a>.</p>
+
+<p>Something does not work? Leave a comment with your system, your graphics card, the game and what you saw. The file <em>log.txt</em> next to your settings often says why (Windows: %APPDATA%\NetCart Desktop, Linux: ~/.config/NetCart Desktop).</p>
+<p><em>Not made, licensed or endorsed by Nintendo. Nintendo 64 is a trademark of Nintendo.</em></p>
