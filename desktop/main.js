@@ -2,6 +2,7 @@
 // settings file and file dialogs. The emulator, the NetCart model and the
 // network all run in a worker inside the window (renderer/emu-worker.js).
 "use strict";
+const recordings = require("./recordings");
 const { lookup } = require("./opx/controllers");
 const { app, BrowserWindow, ipcMain, dialog, Menu, powerMonitor, shell } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os"), { execFile } = require("child_process");
@@ -31,6 +32,7 @@ const SETTINGS = () => path.join(app.getPath("userData"), "settings.json");
 const DEFAULTS = {
   rom: "", romDir: "", name: "", port: 6464, joinAddress: "", recentServers: [],
   core: "auto", picture: "1", scale: "fit", smoothing: true, volume: 0.8, showFps: true,
+  quickCapture: 0, recordDir: "",
 };
 
 function loadSettings() {
@@ -194,6 +196,19 @@ ipcMain.handle("rom:read", (e, file) => {
   const b = fs.readFileSync(file);
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 });
+// where recordings go: "NetCart Desktop" in the user's Videos folder, or their choice
+const recordDir = (dir) => dir || path.join(app.getPath("videos"), "NetCart Desktop");
+ipcMain.handle("record:dir", (e, dir) => recordDir(dir));
+ipcMain.handle("record:choose", async (e, dir) => {
+  const r = await dialog.showOpenDialog(win, { title: "Choose a folder for recordings", defaultPath: recordDir(dir), properties: ["openDirectory", "createDirectory"] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("record:open", (e, dir) => { const d = recordDir(dir); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
+ipcMain.handle("rom:title", async (e, file) => { try { return ((await romInfo(file)) || {}).title || null; } catch (err) { return null; } });
+ipcMain.handle("recordings:list", (e, dir) => recordings.list(recordDir(dir)));
+ipcMain.handle("recordings:rename", (e, dir, file, name) => recordings.rename(recordDir(dir), file, String(name)));
+ipcMain.handle("recordings:trash", (e, dir, file) => recordings.trash(recordDir(dir), file, (f) => shell.trashItem(f)));
+ipcMain.handle("recordings:show", (e, dir, file) => shell.showItemInFolder(recordings.own(recordDir(dir), file)));
 ipcMain.handle("pad:identify", (e, id, taken) => lookup(id, taken));
 ipcMain.handle("window:fullscreen", (e, on) => {
   win.setFullScreen(on === undefined ? !win.isFullScreen() : !!on);

@@ -2,14 +2,15 @@
 // The emulator runs in emu-worker.js; this file draws its frames, plays its
 // audio and sends it the controller state.
 "use strict";
-/* global host, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest */
+/* global host, Recorder, Recordings, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest, PadNav */
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", "in game", "error"];
 
-let settings, paths, input, controls, padTest;
+let settings, paths, input, controls, padTest, padNav;
 const rumble = new NetCartInput.Rumble();
+let recorder, recordings;
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
 const CORE_NOTES = {
@@ -36,6 +37,14 @@ async function init() {
   controls = new ControlsMenu({ input, save });
   NetCartInput.Input.models = new NetCartInput.PadModels(host.identifyPad, () => { controls.draw(); padTest.build(); });
   padTest = new PadTest({ input, names: PadNames, xid });
+  recorder = new Recorder({ changed: showRecorder, say: toast });
+  recordings = new Recordings({ folder: () => settings.recordDir, busy: () => recorder.file, volume: () => settings.volume });
+  input.onCapture = (what) => { if (session && session.started) act(what); };
+  // a recording is finished before the window closes
+  addEventListener("beforeunload", (e) => { if (recorder.recording) { e.preventDefault(); recorder.end().then(() => close()); } });
+  padNav = new PadNav({ input, asking: () => controls.asking(),
+    start: async (rom) => { if (rom && rom !== settings.rom) await pickRom(rom); launch(settings.mode || "offline"); },
+    tab: (by) => { const all = $$(".mode"), at = all.findIndex((b) => b.dataset.mode === settings.mode); selectMode(all[(at + by + all.length) % all.length].dataset.mode); } });
   input.onMenu = () => { if (session && session.started) togglePause(); };
 
   $("#version").textContent = `v${paths.version}`;
@@ -57,6 +66,14 @@ async function init() {
   if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
   $("#opx").value = settings.opx;
   $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
+  if (![0, 15, 30, 60].includes(settings.quickCapture)) settings.quickCapture = 0;
+  $("#quick-capture").value = settings.quickCapture;
+  $("#quick-capture").addEventListener("change", () => save({ quickCapture: +$("#quick-capture").value }));
+  const showDir = async () => { $("#record-dir").textContent = await host.recordDir(settings.recordDir); };
+  showDir();
+  $("#choose-record-dir").onclick = async () => { const d = await host.chooseRecordDir(settings.recordDir); if (d) { await save({ recordDir: d }); showDir(); } };
+  for (const id of ["#open-record-dir", "#recordings-folder"]) $(id).onclick = () => host.openRecordDir(settings.recordDir);
+  $("#show-recordings").onclick = () => recordings.open();
   $("#volume").value = settings.volume;
   $("#show-fps").checked = settings.showFps;
 
@@ -99,7 +116,7 @@ async function init() {
   $("#show-fps").addEventListener("change", () => save({ showFps: $("#show-fps").checked }));
 
   addEventListener("keydown", (e) => {
-    if (padTest.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
+    if (padNav.key(e) || padTest.key(e) || recordings.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.code === "F11") { e.preventDefault(); host.fullscreen(); }
   }, true);
   addEventListener("resize", fit);
@@ -182,7 +199,14 @@ function launchError(text) {
   el.textContent = text; el.hidden = !text;
 }
 
+let launching = false;
 async function launch(mode, compat) {
+  if (launching || session) return;
+  launching = true;
+  try { await startGame(mode, compat); } finally { launching = false; }
+}
+
+async function startGame(mode, compat) {
   launchError("");
   const rom = $("#rom").value;
   if (!rom) return launchError("Choose a ROM first.");
@@ -211,7 +235,7 @@ async function launch(mode, compat) {
   await save(part); renderRecent();
 
   $$(".go").forEach((b) => { b.disabled = true; });
-  session = { mode, started: false, opts, compat: !!compat, romName: rom.split(/[\\/]/).pop() };
+  session = { mode, started: false, opts, compat: !!compat, rom, romName: rom.split(/[\\/]/).pop() };
   // the first time on a Mac: a trial of ares, see engine:works in main.js
   const trying = setTimeout(() => toast("Trying the fast ares core on this Mac. It happens once and can take a few minutes.", 180000), 1500);
   let picture = settings.picture;
@@ -245,6 +269,7 @@ function onWorker(m) {
   switch (m.type) {
   case "started":
     session.started = true; session.port = m.port;
+    input.holdBack();
     $$(".go").forEach((b) => { b.disabled = false; });
     $("#launcher").hidden = true; $("#game").hidden = false;
     host.setTitle(session.romName.replace(/\.[^.]+$/, ""));
@@ -253,6 +278,7 @@ function onWorker(m) {
     if (session.mode === "host") toast(`Hosting on UDP port ${m.port}. Open the game's NetCart menu and host a lobby.`, 6000);
     if (session.mode === "join") toast(`Connecting to ${session.opts.host}:${session.opts.port}…`, 3000);
     fit();
+    startRecorder(m);
     break;
   case "core":
     session.core = m.name;
@@ -273,6 +299,8 @@ function onWorker(m) {
   case "rumble": if (!paused || session.mode !== "offline") rumble.play(m); break;
   case "rumble-stop": rumble.stop(); break;
   case "frame": pictureBack(); frame = m; session.gotFrame = true; break;
+  // the last picture stays; the recorder shows it for longer (after it has got it)
+  case "again": if (recorder.on && recorder.worker) { if (frame) (frame.again = frame.again || []).push(m.at); else recorder.again(m.at); } break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself
     session.hw = m.hw; if (m.hw) session.gotFrame = true;
@@ -293,15 +321,16 @@ function onWorker(m) {
 function endSession() {
   if (worker) {
     const w = worker;
-    w.postMessage({ type: "stop" });
-    setTimeout(() => w.terminate(), 1500);
+    // a recording is on the disk before the emulator ends
+    if (recorder.recording) w.postMessage({ type: "pause", on: true });
+    recorder.end().then(() => { w.postMessage({ type: "stop" }); setTimeout(() => w.terminate(), 1500); });
     worker = null;
   }
   stopAudio(); rumble.stop();
   session = null; frame = null; paused = false;
   canvas.hidden = false; $("#gl-screen").hidden = true;
   input.enabled = true;
-  $("#pause").hidden = true; controls.close(); padTest.close();
+  $("#pause").hidden = true; controls.close(); padTest.close(); recordings.close();
   $("#game").hidden = true; $("#launcher").hidden = false;
   $$(".go").forEach((b) => { b.disabled = false; });
   $("#hud-net").textContent = ""; $("#hud-fps").textContent = "";
@@ -314,6 +343,7 @@ function togglePause(on) {
   paused = on === undefined ? !paused : on;
   $("#pause").hidden = !paused;
   input.enabled = !paused;
+  if (!paused) input.holdBack();
   // online play cannot stop the console: the others would time out
   if (session.mode === "offline") worker.postMessage({ type: "pause", on: paused });
   if (paused) $("[data-act=resume]").focus();
@@ -321,6 +351,11 @@ function togglePause(on) {
 
 function act(a) {
   if (a === "resume") togglePause(false);
+  else if (a === "record") { recorder.toggle(); if (paused) togglePause(false); }
+  else if (a === "clip") { recorder.clip(); if (paused) togglePause(false); }
+  else if (a === "recordings") recordings.open();
+  else if (a === "close-recordings") recordings.close();
+  else if (a === "close-recording") recordings.closeVideo();
   else if (a === "fullscreen") host.fullscreen();
   else if (a === "controls") controls.open();
   else if (a === "close-controls") controls.close();
@@ -328,6 +363,20 @@ function act(a) {
   else if (a === "close-pad-test") padTest.close();
   else if (a === "reset") { if (worker) worker.postMessage({ type: "reset" }); togglePause(false); }
   else if (a === "quit") endSession();
+}
+
+async function startRecorder(m) {
+  const s = session, dir = await host.recordDir(settings.recordDir), name = s.romName.replace(/\.[^.]+$/, "");
+  const game = await host.romTitle(s.rom) || name;
+  if (session !== s || !worker) return;
+  recorder.start(worker, { rate: m.sampleRate, aspect: m.aspect || 4 / 3, name, game, dir, keep: settings.quickCapture });
+}
+function showRecorder() {
+  const { recording, seconds, keep, worker: there } = recorder;
+  $("#hud-rec").textContent = recording ? `● REC ${Recorder.time(seconds)}` : "";
+  $("[data-act=record]").textContent = recording ? "Stop recording" : "Start recording";
+  $("[data-act=clip]").textContent = `Save the last ${keep || 30} seconds`;
+  $("[data-act=clip]").hidden = !there || !keep;
 }
 
 let toastT = 0;
@@ -368,12 +417,14 @@ function fit() {
 
 // the emulator uses the picture's memory again
 function pictureBack() {
-  if (frame && worker) worker.postMessage({ type: "picture-back", buffer: frame.data.buffer }, [frame.data.buffer]);
+  if (frame && worker && recorder.on && recorder.worker && frame.at !== null) recorder.picture(frame);     // it hands the memory back
+  else if (frame && worker) worker.postMessage({ type: "picture-back", buffer: frame.data.buffer }, [frame.data.buffer]);
   frame = null;
 }
 
 function tick() {
   requestAnimationFrame(tick);
+  padNav.poll();
   if (!session || !session.started || !worker) return;
   const p = input.read();
   worker.postMessage({ type: "input", mask: p.mask, ax: p.ax, ay: p.ay,

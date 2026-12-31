@@ -1,7 +1,7 @@
 {
   "name": "netcart-desktop",
   "productName": "NetCart Desktop",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Desktop N64 emulator with NetCart online play, built on the NetCart reference core",
   "main": "main.js",
   "license": "MIT",
@@ -28,6 +28,7 @@
       "main.js",
       "preload.js",
       "server.js",
+      "recordings.js",
       "net/**",
       "opx/**",
       "renderer/**",
@@ -40,6 +41,9 @@
       "vendor/native/**"
     ],
     "win": {
+      "extraFiles": [
+        "LICENSES.txt"
+      ],
       "icon": "renderer/icon.ico",
       "artifactName": "NetCart-Desktop-${version}-win.${ext}",
       "target": [
@@ -57,6 +61,9 @@
       "allowToChangeInstallationDirectory": true
     },
     "linux": {
+      "extraFiles": [
+        "LICENSES.txt"
+      ],
       "icon": "renderer/icon.png",
       "artifactName": "NetCart-Desktop-${version}-linux-${arch}.${ext}",
       "executableName": "netcart-desktop",
@@ -67,6 +74,9 @@
       ]
     },
     "mac": {
+      "extraResources": [
+        "LICENSES.txt"
+      ],
       "icon": "renderer/icon.png",
       "artifactName": "NetCart-Desktop-${version}-mac-intel.${ext}",
       "category": "public.app-category.games",

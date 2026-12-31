@@ -96,9 +96,28 @@ node server.js 6464
 | C buttons | I J K L | Right stick, also Y = C-up, B = C-down |
 | Start | Enter | Start |
 | Pause menu | Esc | Back |
+| Save a clip | F8 | Right stick press |
+| Record, start and stop | F9 | Right stick press, held |
 | Fullscreen | F11 | |
 
-These are the defaults. **Controls**, at the bottom of the launcher and in the
+The launcher and the menus work with a gamepad too, whatever the table above is
+changed to:
+
+| Gamepad | Launcher and menus |
+| --- | --- |
+| Left stick or D-pad | Moves the highlight; left and right change the volume |
+| A | Selects. On a text box it opens an on-screen keyboard (X deletes, Start is done) |
+| B | Back; from the pause menu, back to the game. Hold it to leave the controller test |
+| Start | Plays the highlighted ROM, or the chosen one |
+| LB / RB | Play offline, host, join |
+| LT / RT | Eight ROMs up or down |
+
+A gamepad without the standard layout uses its N64 A, B, Start, stick and D-pad.
+The windows for choosing a file or folder belong to the system and need a mouse or
+keyboard. `renderer/pad-nav.js` does this; `xvfb-run -a node test/app-pad-nav.js
+<rom>` tests it.
+
+The table shows the defaults. **Controls**, at the bottom of the launcher and in the
 pause menu, changes them:
 
 - Click a box and press the key or gamepad button you want there. A stick can go
@@ -168,6 +187,28 @@ Battery saves (EEPROM, SRAM, flash) are written to the `saves` folder next to
 `settings.json`, within a second of the game writing them. A save is named
 after the ROM file (`street_racing_64.z64` has `street_racing_64.srm`), so keep
 a game's file name when you update it.
+
+## Recording
+
+Hold the right stick down for a moment, or press F9, to start a recording, and
+again to stop it. The pause menu has a button for it too. **Quick capture** in the
+launcher keeps the last 15, 30 or 60 seconds of a game in memory all the time;
+pressing the right stick, or F8, saves them. Both can run at once, and both controls
+can be changed in the Controls menu.
+
+The videos are MP4 files, 1440 x 1080 at the console's 60 pictures a second (24
+Mbit/s, about 180 MB a minute), with the game's picture and sound only. They go to
+"NetCart Desktop" in your Videos folder, or where the launcher says. Time in them is
+the console's: pausing the game pauses the recording, and an emulator hitch leaves
+no trace. If the app crashes, what was recorded until then can still be played.
+
+**Recordings**, at the bottom of the launcher and in the pause menu, shows them
+sorted by game, and plays, renames and deletes them (to the recycle bin). The game's
+name is inside each file, so renaming one does not lose it.
+
+The graphics card's video chip encodes them. A PC without one (`log.txt` says
+"processor") records at 960 x 720, which takes time from the game. Sound is AAC; on
+Linux, where there is no AAC encoder, it is Opus.
 
 ## Emulator cores
 
@@ -309,10 +350,19 @@ changed. To publish a release:
 The **NetCart Desktop release** workflow then plays every released NetCart
 game online on both cores (`test/games.js`), builds the installer and the zip
 on GitHub's Windows machine and publishes them as the release, with the
-changelog section as its notes. A Linux machine adds the AppImage and the
-tar.gz a few minutes later, and a Mac the disk image and its zip. It stops, publishing nothing, if a game fails, if
+changelog section as its notes. A Linux machine adds the AppImage, the
+tar.gz and the source code a few minutes later, and a Mac the disk image and its zip. It stops, publishing nothing, if a game fails, if
 the tag's version is not the one in `package.json` or if the changelog has no
 section for it. `npm run release-notes 0.4.0` checks the last two.
+
+The app also has its own page on itch.io: see [itch/PAGE.md](../itch/PAGE.md).
+
+## Licenses
+
+NetCart Desktop is under the MIT License, the emulators in it under their own:
+[LICENSES.txt](LICENSES.txt) has them all and goes into every download. Two rules
+follow from them: the app stays free of charge, donations included (angrylion's RDP
+Plus), and every release comes with the complete source code (`scripts/source.sh`).
 
 ## How it works
 
@@ -322,6 +372,11 @@ section for it. `npm run release-notes 0.4.0` checks the last two.
 - `native/`: the ares core as a Node addon ([native/README.md](native/README.md)).
 - `renderer/audio-worklet.js`: plays the sound. When a game runs below full
   speed it plays a few milliseconds twice instead of leaving gaps; the pitch stays.
+- `renderer/recorder-worker.js`: encodes recordings (WebCodecs) and keeps quick
+  capture's last moments; `recorder.js` is its side in the window, and `mp4.js`
+  writes the files. The emulator's picture goes window, recorder, emulator without
+  being copied.
+- `recordings.js` and `renderer/recordings.js`: the Recordings screen.
 - `renderer/emu-worker.js`: one worker per play session that picks and runs
   the core, the NetCart model, the UDP link and (when hosting) the hub, paced
   at the console's frame rate.

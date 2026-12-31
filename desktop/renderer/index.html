@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' file:">
 <title>NetCart Desktop</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -118,12 +118,23 @@
     </select>
     <small>For homebrew that supports the Orion Peripheral Expansion. Simulated pressure is for tests: it grows while a button is held.</small>
   </label>
+  <div class="field core-field">
+    <label for="quick-capture">Quick capture</label>
+    <select id="quick-capture">
+      <option value="0">Off</option>
+      <option value="15">Last 15 seconds</option>
+      <option value="30">Last 30 seconds</option>
+      <option value="60">Last 60 seconds</option>
+    </select>
+    <small>Keeps the last moments of a game ready: press the right stick, or F8, to save them as a video. Hold the right stick, or press F9, to start and stop a recording; that works with this off, too.</small>
+    <small>Videos go to <span id="record-dir"></span> <span class="tools"><button id="open-record-dir" class="link" type="button">Open folder</button><button id="choose-record-dir" class="link" type="button">Change…</button></span></small>
+  </div>
 
   <p id="launch-error" class="error" role="alert" hidden></p>
   </div>
 
   <footer class="foot">
-    <span class="tools"><button id="show-controls" class="link">Controls</button><button id="show-pad-test" class="link">Test controller</button></span>
+    <span class="tools"><button id="show-recordings" class="link">Recordings</button><button id="show-controls" class="link">Controls</button><button id="show-pad-test" class="link">Test controller</button></span>
     <span id="version" class="muted"></span>
   </footer>
 </main>
@@ -133,6 +144,7 @@
   <canvas id="screen"></canvas>
   <canvas id="gl-screen" hidden></canvas>
   <div id="hud" class="hud">
+    <span id="hud-rec"></span>
     <span id="hud-net"></span>
     <span id="hud-fps"></span>
   </div>
@@ -148,6 +160,9 @@
     <div class="stack">
       <button class="btn primary" data-act="resume">Resume</button>
       <button class="btn" data-act="fullscreen">Fullscreen (F11)</button>
+      <button class="btn" data-act="record">Start recording</button>
+      <button class="btn" data-act="clip" hidden>Save the last 30 seconds</button>
+      <button class="btn" data-act="recordings">Recordings</button>
       <button class="btn" data-act="controls">Controls</button>
       <button class="btn" data-act="reset">Reset console</button>
       <button class="btn danger" data-act="quit">Quit to menu</button>
@@ -208,10 +223,60 @@
   </div>
 </div>
 
+<!-- ============ recordings ============ -->
+<div id="recordings" class="overlay" hidden>
+  <div class="dialog full">
+    <div class="recordings-head">
+      <h2>Recordings</h2>
+      <select id="recordings-kind" aria-label="Show">
+        <option value="all">Clips and recordings</option>
+        <option value="clip">Clips</option>
+        <option value="recording">Recordings</option>
+      </select>
+      <select id="recordings-order" aria-label="Order">
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+        <option value="name">By name</option>
+        <option value="longest">Longest first</option>
+        <option value="largest">Largest first</option>
+      </select>
+      <input id="recordings-search" type="search" placeholder="Search" spellcheck="false" aria-label="Search your recordings">
+    </div>
+    <div id="recordings-list" class="recordings-list"></div>
+    <div class="row recordings-foot">
+      <button class="btn primary" data-act="close-recordings">Done</button>
+      <button id="recordings-folder" class="btn" type="button">Open folder</button>
+      <span id="recordings-note" class="muted" role="status"></span>
+    </div>
+  </div>
+</div>
+<div id="recording" class="overlay" hidden>
+  <div class="dialog full">
+    <video id="recording-video" disablepictureinpicture></video>
+    <div class="row recording-controls">
+      <button id="recording-play" class="btn primary" type="button">Play</button>
+      <button id="recording-back" class="btn" type="button">Back 5 s</button>
+      <button id="recording-ahead" class="btn" type="button">Ahead 5 s</button>
+      <input id="recording-at" type="range" min="0" max="100" step="0.5" value="0" aria-label="Position">
+      <span id="recording-time" class="muted"></span>
+    </div>
+    <div class="row recording-controls">
+      <label class="field recording-name"><span>Name <small>(Enter saves it)</small></span><input id="recording-name" type="text" maxlength="100" spellcheck="false"></label>
+      <button id="recording-show" class="btn" type="button">Show in folder</button>
+      <button id="recording-delete" class="btn danger" type="button">Delete</button>
+      <button class="btn" type="button" data-act="close-recording">Close</button>
+    </div>
+    <p class="muted"><span id="recording-about"></span> <b id="recording-message" role="status"></b></p>
+  </div>
+</div>
+
 <script src="xid.js"></script>
 <script src="input.js"></script>
 <script src="controls.js"></script>
 <script src="pad-test.js"></script>
+<script src="recorder.js"></script>
+<script src="recordings.js"></script>
+<script src="pad-nav.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

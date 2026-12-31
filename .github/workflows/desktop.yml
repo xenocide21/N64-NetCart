@@ -49,6 +49,8 @@ jobs:
         run: node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
       - name: Controllers are recognized, and Windows' device list can be read
         run: node desktop/test/controllers.js
+      - name: Recorded pictures have the right colors
+        run: node desktop/test/yuv.js
       - name: Sound keeps its pitch and has no gaps when the emulator is slow
         run: node desktop/test/audio-slow.js
       - name: Sound stops when the game does
@@ -59,6 +61,19 @@ jobs:
       - name: Build installer and portable zip
         working-directory: desktop
         run: npm run dist:win
+      - name: Recordings and clips are whole, with the sound in step (AAC, the packaged app)
+        working-directory: desktop
+        shell: bash
+        run: |
+          command -v ffmpeg || choco install ffmpeg -y --no-progress
+          npm install --no-save --no-audit --no-fund playwright
+          APP_EXE="$PWD/dist/win-unpacked/NetCart Desktop.exe" node test/app-record.js test-shots
+          APP_EXE="$PWD/dist/win-unpacked/NetCart Desktop.exe" node test/app-recordings.js test-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-recordings
+          path: desktop/test-shots
       - uses: actions/upload-artifact@v4
         with:
           name: NetCart-Desktop-Windows
@@ -117,6 +132,12 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright
           node scripts/vendor.js && xvfb-run -a node test/app-memory.js ../tools/naval_net.z64
+      - name: The launcher and the menus work with a gamepad
+        working-directory: desktop
+        run: xvfb-run -a node test/app-pad-nav.js ../tools/naval_net.z64
+      - name: Recordings and clips are whole, with the sound in step
+        working-directory: desktop
+        run: sudo apt-get install -y ffmpeg && xvfb-run -a node test/app-record.js && xvfb-run -a node test/app-recordings.js
       - name: Build AppImage and tar.gz
         working-directory: desktop
         run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never
