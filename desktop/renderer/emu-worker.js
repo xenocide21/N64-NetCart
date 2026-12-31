@@ -4,7 +4,7 @@
 // console's frame rate. Video frames and audio go to the window; controller
 // state comes back from it.
 "use strict";
-/* global self, require, performance */
+/* global self, require, performance, VideoFrame */
 const fs = require("fs"), path = require("path");
 
 let M = null, opx = null, padsNew = false, esp = null, medium = null, hub = null;
@@ -14,14 +14,39 @@ let savePath = null, sramSaved = null, lastSramCheck = 0;
 let fps = 60, next = 0, frames = 0, fpsT0 = 0, fpsShown = 0;
 let pictures = 0, picturesSeen = 0;    // new ones handed to the window; the engine's own count
 let soundPort = null;      // to the sound player, once it is there
-let netState = null;
+let netState = null, pictureAt = 0;
+let glCanvas = null;       // the window's #gl-screen
 let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-screen
 
 // Pictures go to the window in at most three buffers, which it sends back once
 // it is done with them. When the window is held up, the game goes on without
 // new pictures; before, they piled up, at 4x about 300 MB every second.
-const PICTURES = 3;
+const PICTURES = 3, RECORDED = 6;         // some more while the recorder has them after the window
 let away = 0, spare = [], heldUp = 0;      // heldUp: since when all were away, or 0
+
+// The recorder (recorder-worker.js), once the window has made one, and whether
+// it wants pictures and sound now.
+let recorder = null, recording = false;
+function recorderSays(m) {
+  if (m.back) takeBack(m.back);
+  else { recording = m.on; if (m.on) clock.start(); }
+}
+function takeBack(buffer) { away = Math.max(0, away - 1); spare.push(buffer); }
+
+// The time in a recording, in microseconds: the console's, not the PC's. It
+// counts fields, and follows the sound, since a field is not exactly as long
+// as fps says: picture and sound stay together however long it takes.
+const clock = {
+  at: 0, sound: 0,
+  start() { this.sound = this.at; },
+  field(samples, rate) {
+    const each = 1e6 / fps;
+    this.sound += samples / rate * 1e6;
+    const off = this.sound - this.at;
+    if (Math.abs(off) > 100000) this.sound = this.at + each;      // no sound for a while
+    this.at += each * (1 + Math.max(-0.03, Math.min(0.03, off / 2e6)));
+  },
+};
 
 const post = (m, t) => self.postMessage(m, t || []);
 const log = (text) => post({ type: "log", text });
@@ -85,7 +110,9 @@ self.onmessage = (e) => {
   try {
     if (m.type === "start") start(m).catch(fail);
     else if (m.type === "input") { pad = m; padsNew = true; }
-    else if (m.type === "picture-back") { away--; spare.push(m.buffer); }
+    else if (m.type === "picture-back") takeBack(m.buffer);
+    else if (m.type === "recorder-port") { recorder = m.port; recorder.onmessage = (ev) => recorderSays(ev.data); }
+    else if (m.type === "recorder-lost") { recorder = null; recording = false; away = 0; }
     else if (m.type === "sound-port") soundPort = m.port;
     else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (soundPort) soundPort.postMessage({ paused }); if (paused && opx) post({ type: "rumble-stop" }); }
     else if (m.type === "reset") { if (M) M._or_reset(); }
@@ -115,6 +142,7 @@ const simpler = (picture) => (/s$/.test(picture) ? picture.slice(0, -1) : pictur
 // Mupen64Plus for commercial games).
 async function start(m) {
   const { paths } = m;
+  glCanvas = m.glCanvas;
   let note = null;
   const rom = new Uint8Array(m.rom), wrong = notRom(rom);
   log(`game: ${m.romName}, ${rom.length} bytes, begins ${Buffer.from(rom.subarray(0, 4)).toString("hex")}`);
@@ -297,6 +325,13 @@ function runFrame(now) {
   freshHeap();
   if (opx) for (const f of opx.feedback()) post({ type: "rumble", ...f });
   const n = M._or_audio_frames();
+  if (recording) {
+    const rate = M._or_sample_rate() || 44100, samples = new Int16Array(n * 2), at = Math.round(clock.at);
+    if (n > 0) samples.set(new Int16Array(M.HEAPU8.buffer, M._or_audio(), n * 2));
+    recorder.postMessage({ samples, at }, [samples.buffer]);
+    pictureAt = at;
+    clock.field(n, rate);
+  }
   if (n > 0 && !(heldUp && now - heldUp > 1000)) {   // nor does sound pile up
     const a = new Int16Array(n * 2);
     a.set(new Int16Array(M.HEAPU8.buffer, M._or_audio(), n * 2));
@@ -309,10 +344,13 @@ function runFrame(now) {
 }
 
 function sendFrame() {
-  if (hw) return;                         // GLideN64 has drawn on #gl-screen already
+  if (hw) {                               // GLideN64 has drawn on #gl-screen already
+    if (recording) { const f = new VideoFrame(glCanvas, { timestamp: pictureAt }); recorder.postMessage({ frame: f }, [f]); }
+    return;
+  }
   const w = M._or_fb_w(), h = M._or_fb_h();
   if (!w || !h) return;
-  if (away >= PICTURES) { heldUp = heldUp || performance.now(); return; }
+  if (away >= (recording ? RECORDED : PICTURES)) { heldUp = heldUp || performance.now(); return; }
   heldUp = 0;
   if (M._or_pictures) { const n = M._or_pictures(); if (n !== picturesSeen) { picturesSeen = n; pictures++; } }
   spare = spare.filter((b) => b.byteLength === w * h * 4);   // the picture's size may have changed
@@ -324,7 +362,7 @@ function sendFrame() {
     for (let i = 0; i < u.length; i++) u[i] |= 0xff000000;
   }
   away++;
-  post({ type: "frame", w, h, data: px }, [px.buffer]);
+  post({ type: "frame", w, h, data: px, at: recording ? pictureAt : null }, [px.buffer]);
 }
 
 function status(now) {

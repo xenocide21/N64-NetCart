@@ -118,6 +118,17 @@
     </select>
     <small>For homebrew that supports the Orion Peripheral Expansion. Simulated pressure is for tests: it grows while a button is held.</small>
   </label>
+  <div class="field core-field">
+    <label for="quick-capture">Quick capture</label>
+    <select id="quick-capture">
+      <option value="0">Off</option>
+      <option value="15">Last 15 seconds</option>
+      <option value="30">Last 30 seconds</option>
+      <option value="60">Last 60 seconds</option>
+    </select>
+    <small>Keeps the last moments of a game ready: press the right stick, or F8, to save them as a video. Hold the right stick, or press F9, to start and stop a recording; that works with this off, too.</small>
+    <small>Videos go to <span id="record-dir"></span> <span class="tools"><button id="open-record-dir" class="link" type="button">Open</button><button id="choose-record-dir" class="link" type="button">Change…</button></span></small>
+  </div>
 
   <p id="launch-error" class="error" role="alert" hidden></p>
   </div>
@@ -133,6 +144,7 @@
   <canvas id="screen"></canvas>
   <canvas id="gl-screen" hidden></canvas>
   <div id="hud" class="hud">
+    <span id="hud-rec"></span>
     <span id="hud-net"></span>
     <span id="hud-fps"></span>
   </div>
@@ -148,6 +160,8 @@
     <div class="stack">
       <button class="btn primary" data-act="resume">Resume</button>
       <button class="btn" data-act="fullscreen">Fullscreen (F11)</button>
+      <button class="btn" data-act="record">Start recording</button>
+      <button class="btn" data-act="clip" hidden>Save the last 30 seconds</button>
       <button class="btn" data-act="controls">Controls</button>
       <button class="btn" data-act="reset">Reset console</button>
       <button class="btn danger" data-act="quit">Quit to menu</button>
@@ -212,6 +226,7 @@
 <script src="input.js"></script>
 <script src="controls.js"></script>
 <script src="pad-test.js"></script>
+<script src="recorder.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

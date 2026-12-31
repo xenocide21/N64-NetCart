@@ -11,6 +11,7 @@ const ACTIONS = [
   ["C_UP", "C up"], ["C_DOWN", "C down"], ["C_LEFT", "C left"], ["C_RIGHT", "C right"],
   ["D_UP", "D-pad up"], ["D_DOWN", "D-pad down"], ["D_LEFT", "D-pad left"], ["D_RIGHT", "D-pad right"],
   ["MENU", "Pause menu", "pad"],
+  ["CLIP", "Save clip (gamepad, held: record)", "", "extra"], ["RECORD", "Record, start and stop", "", "extra"],
 ];
 const ACTION_NAMES = Object.fromEntries(ACTIONS);
 const PAD_NAMES = {
@@ -120,7 +121,7 @@ class ControlsMenu {
   ask(w) { this.waiting = { ...w, rest: this.rest() }; this.draw(); }
   setAll(device) {
     this.say("");
-    const [first, ...queue] = ACTIONS.filter(([, , only]) => !only || only === device).map(([a]) => a);
+    const [first, ...queue] = ACTIONS.filter(([, , only, extra]) => !extra && (!only || only === device)).map(([a]) => a);
     this.ask({ action: first, device, add: false, queue });
   }
   next() {

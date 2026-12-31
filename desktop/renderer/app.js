@@ -2,7 +2,7 @@
 // The emulator runs in emu-worker.js; this file draws its frames, plays its
 // audio and sends it the controller state.
 "use strict";
-/* global host, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest */
+/* global host, Recorder, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest */
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -10,6 +10,7 @@ const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", 
 
 let settings, paths, input, controls, padTest;
 const rumble = new NetCartInput.Rumble();
+let recorder;
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
 const CORE_NOTES = {
@@ -36,6 +37,10 @@ async function init() {
   controls = new ControlsMenu({ input, save });
   NetCartInput.Input.models = new NetCartInput.PadModels(host.identifyPad, () => { controls.draw(); padTest.build(); });
   padTest = new PadTest({ input, names: PadNames, xid });
+  recorder = new Recorder({ changed: showRecorder, say: toast });
+  input.onCapture = (what) => { if (session && session.started) act(what); };
+  // a recording is finished before the window closes
+  addEventListener("beforeunload", (e) => { if (recorder.recording) { e.preventDefault(); recorder.end().then(() => close()); } });
   input.onMenu = () => { if (session && session.started) togglePause(); };
 
   $("#version").textContent = `v${paths.version}`;
@@ -57,6 +62,13 @@ async function init() {
   if (!["off", "on", "simulate"].includes(settings.opx)) settings.opx = "off";
   $("#opx").value = settings.opx;
   $("#opx").addEventListener("change", () => save({ opx: $("#opx").value }));
+  if (![0, 15, 30, 60].includes(settings.quickCapture)) settings.quickCapture = 0;
+  $("#quick-capture").value = settings.quickCapture;
+  $("#quick-capture").addEventListener("change", () => save({ quickCapture: +$("#quick-capture").value }));
+  const showDir = async () => { $("#record-dir").textContent = await host.recordDir(settings.recordDir); };
+  showDir();
+  $("#choose-record-dir").onclick = async () => { const d = await host.chooseRecordDir(settings.recordDir); if (d) { await save({ recordDir: d }); showDir(); } };
+  $("#open-record-dir").onclick = () => act("recordings");
   $("#volume").value = settings.volume;
   $("#show-fps").checked = settings.showFps;
 
@@ -253,6 +265,7 @@ function onWorker(m) {
     if (session.mode === "host") toast(`Hosting on UDP port ${m.port}. Open the game's NetCart menu and host a lobby.`, 6000);
     if (session.mode === "join") toast(`Connecting to ${session.opts.host}:${session.opts.port}…`, 3000);
     fit();
+    startRecorder(m);
     break;
   case "core":
     session.core = m.name;
@@ -293,8 +306,9 @@ function onWorker(m) {
 function endSession() {
   if (worker) {
     const w = worker;
-    w.postMessage({ type: "stop" });
-    setTimeout(() => w.terminate(), 1500);
+    // a recording is on the disk before the emulator ends
+    if (recorder.recording) w.postMessage({ type: "pause", on: true });
+    recorder.end().then(() => { w.postMessage({ type: "stop" }); setTimeout(() => w.terminate(), 1500); });
     worker = null;
   }
   stopAudio(); rumble.stop();
@@ -321,6 +335,9 @@ function togglePause(on) {
 
 function act(a) {
   if (a === "resume") togglePause(false);
+  else if (a === "record") { recorder.toggle(); togglePause(false); }
+  else if (a === "clip") { recorder.clip(); togglePause(false); }
+  else if (a === "recordings") host.openRecordDir(settings.recordDir);
   else if (a === "fullscreen") host.fullscreen();
   else if (a === "controls") controls.open();
   else if (a === "close-controls") controls.close();
@@ -328,6 +345,19 @@ function act(a) {
   else if (a === "close-pad-test") padTest.close();
   else if (a === "reset") { if (worker) worker.postMessage({ type: "reset" }); togglePause(false); }
   else if (a === "quit") endSession();
+}
+
+async function startRecorder(m) {
+  const s = session, dir = await host.recordDir(settings.recordDir);
+  if (session !== s || !worker) return;
+  recorder.start(worker, { rate: m.sampleRate, aspect: m.aspect || 4 / 3, name: s.romName.replace(/\.[^.]+$/, ""), dir, keep: settings.quickCapture });
+}
+function showRecorder() {
+  const { recording, seconds, keep, worker: there } = recorder;
+  $("#hud-rec").textContent = recording ? `● REC ${Recorder.time(seconds)}` : "";
+  $("[data-act=record]").textContent = recording ? "Stop recording" : "Start recording";
+  $("[data-act=clip]").textContent = `Save the last ${keep || 30} seconds`;
+  $("[data-act=clip]").hidden = !there || !keep;
 }
 
 let toastT = 0;
@@ -368,7 +398,8 @@ function fit() {
 
 // the emulator uses the picture's memory again
 function pictureBack() {
-  if (frame && worker) worker.postMessage({ type: "picture-back", buffer: frame.data.buffer }, [frame.data.buffer]);
+  if (frame && worker && recorder.on && recorder.worker && frame.at !== null) recorder.picture(frame);     // it hands the memory back
+  else if (frame && worker) worker.postMessage({ type: "picture-back", buffer: frame.data.buffer }, [frame.data.buffer]);
   frame = null;
 }
 

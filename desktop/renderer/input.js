@@ -19,7 +19,7 @@ const DEFAULT_KEYS = {
   KeyI: "C_UP", KeyK: "C_DOWN", KeyJ: "C_LEFT", KeyL: "C_RIGHT",
   KeyU: "A", KeyO: "B", Space: "Z", KeyE: "R", KeyQ: "L", Enter: "START",
   KeyW: "STICK_UP", KeyS: "STICK_DOWN", KeyA: "STICK_LEFT", KeyD: "STICK_RIGHT",
-  ShiftLeft: "STICK_HALF",
+  ShiftLeft: "STICK_HALF", F8: "CLIP", F9: "RECORD",
 };
 
 // for the browser's standard gamepad layout
@@ -28,16 +28,18 @@ const DEFAULT_PAD = {
   b12: "D_UP", b13: "D_DOWN", b14: "D_LEFT", b15: "D_RIGHT",
   b3: "C_UP", b1: "C_DOWN", "a3-": "C_UP", "a3+": "C_DOWN", "a2-": "C_LEFT", "a2+": "C_RIGHT",
   "a1-": "STICK_UP", "a1+": "STICK_DOWN", "a0-": "STICK_LEFT", "a0+": "STICK_RIGHT",
+  b11: "CLIP",
 };
 // For any other layout the numbers are a guess. The third and fourth axis are
 // left out: on many pads they are triggers, which rest at one end and would
-// hold a C button down.
+// hold a C button down. So is the clip button.
 const DEFAULT_OTHER = {
-  ...Object.fromEntries(Object.entries(DEFAULT_PAD).filter(([source]) => !/^a[23]/.test(source))),
+  ...Object.fromEntries(Object.entries(DEFAULT_PAD).filter(([source]) => !/^(a[23]|b11$)/.test(source))),
   "h9:0": "D_UP", "h9:2": "D_RIGHT", "h9:4": "D_DOWN", "h9:6": "D_LEFT",
 };
 const DEADZONE = 0.15;
 const PRESSED = 0.5;                       // how far an axis has to go to count as a button
+const HOLD = 800;                          // ms: holding the clip button this long records
 const FIXED_KEYS = ["Escape", "F11"];      // the pause menu and fullscreen
 
 const merge = (defaults, changes) => Object.fromEntries(Object.entries({ ...defaults, ...(changes || {}) }).filter(([, action]) => action));
@@ -69,11 +71,15 @@ class Input {
     this.down = new Set();
     this.enabled = true;
     this.onMenu = null;
+    this.onCapture = null;                 // ("clip" or "record")
+    this.clipSince = 0; this.recordWasDown = false;
     this.menuWasDown = false;
     addEventListener("keydown", (e) => {
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (this.enabled && this.keys[e.code] || FIXED_KEYS.includes(e.code)) e.preventDefault();
       if (!e.repeat && e.code === "Escape" && this.onMenu) this.onMenu();
+      const what = { CLIP: "clip", RECORD: "record" }[this.keys[e.code]];
+      if (what && !e.repeat && this.enabled && this.onCapture) this.onCapture(what);
       this.down.add(e.code);
     });
     addEventListener("keyup", (e) => this.down.delete(e.code));
@@ -105,6 +111,7 @@ class Input {
 
   // -> { mask, ax, ay } for the core (ax/ay in -32767..32767, y down)
   read() {
+    this.capture();
     if (!this.enabled) { this.menuWasDown = this.menuDown(); return { mask: 0, ax: 0, ay: 0 }; }
     let mask = 0, kx = 0, ky = 0, half = false;
     for (const code of this.down) {
@@ -137,12 +144,24 @@ class Input {
     return { mask, ax: clamp(ax), ay: clamp(ay) };
   }
 
+  padHas(action) { return Input.gamepads().some((gp) => Object.entries(this.padMap(gp.id)).some(([s, a]) => a === action && this.isOn(gp, s))); }
+  menuDown() { return this.padHas("MENU"); }
+  // A gamepad's clip button: a tap saves a clip, holding it starts or stops a
+  // recording. (Keys act at once, in the constructor.)
+  capture() {
+    const clip = this.padHas("CLIP"), record = this.padHas("RECORD"), now = performance.now();
+    const tell = (what) => { if (this.enabled && this.onCapture) this.onCapture(what); };
+    if (record && !this.recordWasDown) tell("record");
+    this.recordWasDown = record;
+    if (!this.enabled) this.clipSince = clip ? Infinity : 0;       // held since a menu: it does not count
+    else if (clip && !this.clipSince) this.clipSince = now;
+    else if (clip && now - this.clipSince >= HOLD) { this.clipSince = Infinity; tell("record"); }
+    else if (!clip) { if (this.clipSince && this.clipSince !== Infinity) tell("clip"); this.clipSince = 0; }
+  }
+
   // a button counts as pressed when the browser says so, an axis from halfway
   isOn(gp, source, v = strength(gp, source)) {
     return source[0] === "b" ? !!(gp.buttons[source.slice(1)] || {}).pressed : v > PRESSED;
-  }
-  menuDown() {
-    return Input.gamepads().some((gp) => Object.entries(this.padMap(gp.id)).some(([s, a]) => a === "MENU" && this.isOn(gp, s)));
   }
 }
 
