@@ -4,7 +4,7 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
-## 0.6.2 (not released yet)
+## 0.6.2 (2026-12-30)
 
 - **The menu is silent again.** In 0.6.1, opening the menu in an offline game left a
   buzzing noise: the sound player kept repeating the last few milliseconds. It now
