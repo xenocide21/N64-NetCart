@@ -49,3 +49,7 @@ work is in the app, and is in the downloads from 0.7.0 on (0.6.2 has it in the s
 1. Upload the new files, and hide the old ones.
 2. A line in `description.html` for what is new, and take "new in" away from older ones. Compare it with the live page first: pasting replaces it all.
 3. The browser demo, if NetCart itself has changed.
+
+## Colors (Edit theme)
+
+BG `#0b1220`, BG 2 `#121c2e`, text `#e6ecf5`, link `#6fa8ff`: the app's own.
