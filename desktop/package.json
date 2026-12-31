@@ -41,6 +41,9 @@
       "vendor/native/**"
     ],
     "win": {
+      "extraFiles": [
+        "LICENSES.txt"
+      ],
       "icon": "renderer/icon.ico",
       "artifactName": "NetCart-Desktop-${version}-win.${ext}",
       "target": [
@@ -58,6 +61,9 @@
       "allowToChangeInstallationDirectory": true
     },
     "linux": {
+      "extraFiles": [
+        "LICENSES.txt"
+      ],
       "icon": "renderer/icon.png",
       "artifactName": "NetCart-Desktop-${version}-linux-${arch}.${ext}",
       "executableName": "netcart-desktop",
@@ -68,6 +74,9 @@
       ]
     },
     "mac": {
+      "extraResources": [
+        "LICENSES.txt"
+      ],
       "icon": "renderer/icon.png",
       "artifactName": "NetCart-Desktop-${version}-mac-intel.${ext}",
       "category": "public.app-category.games",

@@ -145,6 +145,13 @@ jobs:
           FILES=("desktop/dist/NetCart-Desktop-$V-linux-x86_64.AppImage" "desktop/dist/NetCart-Desktop-$V-linux-x64.tar.gz")
           ls -la "${FILES[@]}"
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+      - name: The source code, which the emulator's licenses ask for (LICENSES.txt)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILE="$RUNNER_TEMP/NetCart-Desktop-${GITHUB_REF_NAME#desktop-v}-source.tar.gz"
+          sh desktop/scripts/source.sh "$FILE"
+          gh release upload "$GITHUB_REF_NAME" "$FILE" --clobber
 
   mac:
     # after the Windows job, which creates the release. GitHub's last kind of

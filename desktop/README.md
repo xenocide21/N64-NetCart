@@ -350,10 +350,19 @@ changed. To publish a release:
 The **NetCart Desktop release** workflow then plays every released NetCart
 game online on both cores (`test/games.js`), builds the installer and the zip
 on GitHub's Windows machine and publishes them as the release, with the
-changelog section as its notes. A Linux machine adds the AppImage and the
-tar.gz a few minutes later, and a Mac the disk image and its zip. It stops, publishing nothing, if a game fails, if
+changelog section as its notes. A Linux machine adds the AppImage, the
+tar.gz and the source code a few minutes later, and a Mac the disk image and its zip. It stops, publishing nothing, if a game fails, if
 the tag's version is not the one in `package.json` or if the changelog has no
 section for it. `npm run release-notes 0.4.0` checks the last two.
+
+The app also has its own page on itch.io: see [itch/PAGE.md](../itch/PAGE.md).
+
+## Licenses
+
+NetCart Desktop is under the MIT License, the emulators in it under their own:
+[LICENSES.txt](LICENSES.txt) has them all and goes into every download. Two rules
+follow from them: the app stays free of charge, donations included (angrylion's RDP
+Plus), and every release comes with the complete source code (`scripts/source.sh`).
 
 ## How it works
 
