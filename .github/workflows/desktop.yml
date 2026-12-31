@@ -49,6 +49,8 @@ jobs:
         run: node desktop/test/native-load.js desktop/native/dist/netcart-ares.node tools/naval_net.z64
       - name: Controllers are recognized, and Windows' device list can be read
         run: node desktop/test/controllers.js
+      - name: Recorded pictures have the right colors
+        run: node desktop/test/yuv.js
       - name: Sound keeps its pitch and has no gaps when the emulator is slow
         run: node desktop/test/audio-slow.js
       - name: Sound stops when the game does
