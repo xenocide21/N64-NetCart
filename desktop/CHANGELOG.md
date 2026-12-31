@@ -12,6 +12,9 @@ The window shows its version at the bottom of the launcher.
   to the folder "NetCart Desktop" in your Videos (the launcher can change that).
 - **Quick capture.** Switched on in the launcher, it keeps the last 15, 30 or 60
   seconds ready. Press the right stick, or F8, and they are saved as a video.
+- **A Recordings screen**, in the launcher and the pause menu: all your videos with
+  pictures, sorted by game. Watch, rename or delete them there (deleted ones go to
+  the recycle bin), or show one in its folder. It works with a gamepad too.
 - The graphics card's video chip does the encoding, on a thread of its own, and when
   something cannot keep up the video loses pictures, not the game. Recordings run on the
   console's clock, so a hitch of the emulator is not in the video.

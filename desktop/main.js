@@ -2,6 +2,7 @@
 // settings file and file dialogs. The emulator, the NetCart model and the
 // network all run in a worker inside the window (renderer/emu-worker.js).
 "use strict";
+const recordings = require("./recordings");
 const { lookup } = require("./opx/controllers");
 const { app, BrowserWindow, ipcMain, dialog, Menu, powerMonitor, shell } = require("electron");
 const fs = require("fs"), path = require("path"), os = require("os"), { execFile } = require("child_process");
@@ -203,6 +204,11 @@ ipcMain.handle("record:choose", async (e, dir) => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle("record:open", (e, dir) => { const d = recordDir(dir); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
+ipcMain.handle("rom:title", async (e, file) => { try { return ((await romInfo(file)) || {}).title || null; } catch (err) { return null; } });
+ipcMain.handle("recordings:list", (e, dir) => recordings.list(recordDir(dir)));
+ipcMain.handle("recordings:rename", (e, dir, file, name) => recordings.rename(recordDir(dir), file, String(name)));
+ipcMain.handle("recordings:trash", (e, dir, file) => recordings.trash(recordDir(dir), file, (f) => shell.trashItem(f)));
+ipcMain.handle("recordings:show", (e, dir, file) => shell.showItemInFolder(recordings.own(recordDir(dir), file)));
 ipcMain.handle("pad:identify", (e, id, taken) => lookup(id, taken));
 ipcMain.handle("window:fullscreen", (e, on) => {
   win.setFullScreen(on === undefined ? !win.isFullScreen() : !!on);

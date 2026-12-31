@@ -66,6 +66,7 @@ jobs:
           command -v ffmpeg || choco install ffmpeg -y --no-progress
           npm install --no-save --no-audit --no-fund playwright
           APP_EXE="$PWD/dist/win-unpacked/NetCart Desktop.exe" node test/app-record.js test-shots
+          APP_EXE="$PWD/dist/win-unpacked/NetCart Desktop.exe" node test/app-recordings.js test-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -134,7 +135,7 @@ jobs:
         run: xvfb-run -a node test/app-pad-nav.js ../tools/naval_net.z64
       - name: Recordings and clips are whole, with the sound in step
         working-directory: desktop
-        run: sudo apt-get install -y ffmpeg && xvfb-run -a node test/app-record.js
+        run: sudo apt-get install -y ffmpeg && xvfb-run -a node test/app-record.js && xvfb-run -a node test/app-recordings.js
       - name: Build AppImage and tar.gz
         working-directory: desktop
         run: node scripts/vendor.js && npx electron-builder --linux AppImage tar.gz --x64 --publish never

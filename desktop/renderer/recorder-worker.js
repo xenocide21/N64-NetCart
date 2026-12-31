@@ -22,7 +22,7 @@ const SOUND_BITRATE = 192000, SOUND_SLACK = 0.1;     // s
 const post = (m) => self.postMessage(m);
 const log = (text) => post({ type: "log", text: `recorder: ${text}` });
 
-let emulator = null, rate = 44100, aspect = 4 / 3, name = "game", dir = "", keep = 0;
+let emulator = null, rate = 44100, aspect = 4 / 3, name = "game", game = "", dir = "", keep = 0;
 let video = null, audio = null, canvas = null, ctx = null, size = null, videoInfo = null, audioInfo = null, opening = null;
 let ring = { pictures: [], sound: [] };              // encoded, oldest first: { data, at, key, duration }
 let take = null;                                     // the recording under way
@@ -34,7 +34,7 @@ self.onmessage = (e) => {
   const m = e.data;
   if (m.type === "picture") picture(m);
   else if (m.type === "start") {
-    ({ rate, aspect, name, dir, keep } = m); emulator = m.port;
+    ({ rate, aspect, name, game, dir, keep } = m); emulator = m.port;
     emulator.onmessage = (ev) => (ev.data.frame ? frame(ev.data.frame) : sound(ev.data));
     chain = chain.then(() => (keep ? open() : null)).catch(fail);
   } else if (m.type === "keep") { keep = m.seconds; chain = chain.then(() => (keep ? open() : take ? null : close())).catch(fail); }
@@ -189,7 +189,8 @@ function begin(kind, from) {
   const all = (b, at) => { for (let n = 0; n < b.length;) n += fs.writeSync(fd, b, n, b.length - n, at + n); };
   let end = 0;
   const t = { file, fd, pictures: from, sound: from, writer: null };
-  t.writer = new Mp4Writer({ write: (b) => { all(b, end); end += b.length; }, patch: all, video: videoInfo, audio: audio ? audioInfo : null });
+  t.writer = new Mp4Writer({ write: (b) => { all(b, end); end += b.length; }, patch: all, video: videoInfo, audio: audio ? audioInfo : null,
+                             note: { game, clip: !!kind, made: Date.now() } });
   return t;
 }
 // writes what is there: whole groups of pictures, or everything at the end

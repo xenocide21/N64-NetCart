@@ -9,6 +9,7 @@
 "use strict";
 
 const VIDEO_SCALE = 90000;
+const NOTE_ID = "NetCartRecording", NOTE = 1024;     // whose "uuid" box this is (16 letters), and its length
 
 const u16 = (...a) => a.flatMap((n) => [n >>> 8 & 255, n & 255]);
 const u32 = (...a) => a.flatMap((n) => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255]);
@@ -41,16 +42,25 @@ function colr(c) {
 class Mp4Writer {
   // video: { width, height, description (avcC), colorSpace }
   // audio: { codec: "aac" or "opus", sampleRate, channels, description, bitrate }, or null
-  constructor({ write, patch, video, audio }) {
+  // note: what the file says about itself, for ../recordings.js; finish() adds the seconds
+  constructor({ write, patch, video, audio, note }) {
+    this.note = note || {};
     this.write = write; this.patch = patch; this.video = video; this.audio = audio;
     this.at = 0; this.fragments = 0;
     const track = (scale) => ({ scale, sizes: [], durations: [], keys: [], chunks: [], time: 0 });
     this.v = track(VIDEO_SCALE);
     this.a = audio ? track(audio.codec === "opus" ? 48000 : audio.sampleRate) : null;
     this.out(box("ftyp", text("isom"), u32(0x200), text("isomiso2avc1mp41iso6")));
+    this.noteAt = this.at;
+    this.out(this.noted());
     this.hole = this.at;                    // becomes the header of the one big mdat
     this.out(box("free", u32(0, 0)));
     this.out(this.moov(true));
+  }
+  noted() {
+    const b = new Uint8Array(NOTE).fill(32);           // spaces after it do not matter to JSON
+    b.set(new TextEncoder().encode(JSON.stringify(this.note)).subarray(0, NOTE));
+    return box("uuid", text(NOTE_ID), b);
   }
   out(bytes) { this.write(bytes); this.at += bytes.length; }
 
@@ -89,6 +99,8 @@ class Mp4Writer {
     const end = this.at;
     this.out(this.moov(false));
     this.patch(join([u32(1), text("mdat"), u64(end - this.hole)]), this.hole);
+    this.note.seconds = Math.round(this.seconds * 100) / 100;
+    this.patch(this.noted(), this.noteAt);
   }
   get seconds() { return this.v.time / this.v.scale; }
 
@@ -141,4 +153,4 @@ class Mp4Writer {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { Mp4Writer };
+if (typeof module !== "undefined") module.exports = { Mp4Writer, NOTE_ID };

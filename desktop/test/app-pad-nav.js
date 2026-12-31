@@ -114,16 +114,16 @@ const B = { A: 0, B: 1, X: 2, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, UP:
   await tap(B.DOWN); assert.strictEqual(await at(), "fullscreen");
   await win.evaluate(() => { window.pads[0].axes[1] = -1; }); await frames(); await win.evaluate(() => { window.pads[0].axes[1] = 0; }); await frames(); assert.strictEqual(await at(), "resume");
   assert.deepStrictEqual(await read(), [0, 0, 0]);
-  await go("volume", [B.DOWN, 9]); const vol = settings().volume; await tap(B.LEFT, 2); assert(Math.abs(settings().volume - (vol - 0.1)) < 1e-6);
+  await go("volume", [B.DOWN, 12]); const vol = settings().volume; await tap(B.LEFT, 2); assert(Math.abs(settings().volume - (vol - 0.1)) < 1e-6);
   await tap(B.DOWN); const fps = settings().showFps; await tap(B.A); assert.strictEqual(settings().showFps, !fps);
-  await go("controls", [B.UP, 9]); await tap(B.A); assert(await visible("#controls")); await tap(B.B); assert(await visible("#pause")); assert.strictEqual(await at(), "controls");
+  await go("controls", [B.UP, 12]); await tap(B.A); assert(await visible("#controls")); await tap(B.B); assert(await visible("#pause")); assert.strictEqual(await at(), "controls");
   // B goes back to the game, which does not see it (B is C down there) until it is pressed again
   await down(B.B); assert(!await visible("#pause")); assert.deepStrictEqual(await read(), [0, 0, 0]);
   await up(B.B); await down(B.B); assert.strictEqual((await read())[0], 1 << 8); await up(B.B); assert(!await visible("#pause"));
   // A on Resume, and Back again, do the same
   await tap(B.BACK); await down(B.A); assert(!await visible("#pause")); assert.deepStrictEqual(await read(), [0, 0, 0]); await up(B.A);
   await tap(B.BACK); assert(await visible("#pause")); await down(B.BACK); await frames(); assert(!await visible("#pause")); await up(B.BACK); assert(!await visible("#pause"));
-  await tap(B.BACK); await go("quit", [B.DOWN, 9]); await tap(B.A); assert(await visible("#launcher")); assert.strictEqual(await at(), "real.z64");
+  await tap(B.BACK); await go("quit", [B.DOWN, 12]); await tap(B.A); assert(await visible("#launcher")); assert.strictEqual(await at(), "real.z64");
 
   // ---- a gamepad without a standard layout: what is A and B for the N64 is A and B here
   await win.evaluate(() => window.addPad("Old Pad (Vendor: 1111 Product: 2222)", "", [0, 0, 0, -1, 0, 0, 0, 0, 0, 3.29])); await frames();

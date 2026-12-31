@@ -202,6 +202,10 @@ Mbit/s, about 180 MB a minute), with the game's picture and sound only. They go 
 the console's: pausing the game pauses the recording, and an emulator hitch leaves
 no trace. If the app crashes, what was recorded until then can still be played.
 
+**Recordings**, at the bottom of the launcher and in the pause menu, shows them
+sorted by game, and plays, renames and deletes them (to the recycle bin). The game's
+name is inside each file, so renaming one does not lose it.
+
 The graphics card's video chip encodes them. A PC without one (`log.txt` says
 "processor") records at 960 x 720, which takes time from the game. Sound is AAC; on
 Linux, where there is no AAC encoder, it is Opus.
@@ -363,6 +367,7 @@ section for it. `npm run release-notes 0.4.0` checks the last two.
   capture's last moments; `recorder.js` is its side in the window, and `mp4.js`
   writes the files. The emulator's picture goes window, recorder, emulator without
   being copied.
+- `recordings.js` and `renderer/recordings.js`: the Recordings screen.
 - `renderer/emu-worker.js`: one worker per play session that picks and runs
   the core, the NetCart model, the UDP link and (when hosting) the hub, paced
   at the console's frame rate.

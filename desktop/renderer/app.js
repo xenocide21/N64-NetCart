@@ -2,7 +2,7 @@
 // The emulator runs in emu-worker.js; this file draws its frames, plays its
 // audio and sends it the controller state.
 "use strict";
-/* global host, Recorder, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest, PadNav */
+/* global host, Recorder, Recordings, NetCartInput, NetCartXid, ControlsMenu, PadNames, PadTest, PadNav */
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -10,7 +10,7 @@ const SESSION = ["idle", "hosting a lobby", "searching", "joining", "in lobby", 
 
 let settings, paths, input, controls, padTest, padNav;
 const rumble = new NetCartInput.Rumble();
-let recorder;
+let recorder, recordings;
 let worker = null, session = null;     // session: { mode, started, net... }
 let frame = null, audio = null, paused = false;
 const CORE_NOTES = {
@@ -38,6 +38,7 @@ async function init() {
   NetCartInput.Input.models = new NetCartInput.PadModels(host.identifyPad, () => { controls.draw(); padTest.build(); });
   padTest = new PadTest({ input, names: PadNames, xid });
   recorder = new Recorder({ changed: showRecorder, say: toast });
+  recordings = new Recordings({ folder: () => settings.recordDir, busy: () => recorder.file, volume: () => settings.volume });
   input.onCapture = (what) => { if (session && session.started) act(what); };
   // a recording is finished before the window closes
   addEventListener("beforeunload", (e) => { if (recorder.recording) { e.preventDefault(); recorder.end().then(() => close()); } });
@@ -71,7 +72,8 @@ async function init() {
   const showDir = async () => { $("#record-dir").textContent = await host.recordDir(settings.recordDir); };
   showDir();
   $("#choose-record-dir").onclick = async () => { const d = await host.chooseRecordDir(settings.recordDir); if (d) { await save({ recordDir: d }); showDir(); } };
-  $("#open-record-dir").onclick = () => act("recordings");
+  for (const id of ["#open-record-dir", "#recordings-folder"]) $(id).onclick = () => host.openRecordDir(settings.recordDir);
+  $("#show-recordings").onclick = () => recordings.open();
   $("#volume").value = settings.volume;
   $("#show-fps").checked = settings.showFps;
 
@@ -114,7 +116,7 @@ async function init() {
   $("#show-fps").addEventListener("change", () => save({ showFps: $("#show-fps").checked }));
 
   addEventListener("keydown", (e) => {
-    if (padNav.key(e) || padTest.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
+    if (padNav.key(e) || padTest.key(e) || recordings.key(e) || controls.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.code === "F11") { e.preventDefault(); host.fullscreen(); }
   }, true);
   addEventListener("resize", fit);
@@ -233,7 +235,7 @@ async function startGame(mode, compat) {
   await save(part); renderRecent();
 
   $$(".go").forEach((b) => { b.disabled = true; });
-  session = { mode, started: false, opts, compat: !!compat, romName: rom.split(/[\\/]/).pop() };
+  session = { mode, started: false, opts, compat: !!compat, rom, romName: rom.split(/[\\/]/).pop() };
   // the first time on a Mac: a trial of ares, see engine:works in main.js
   const trying = setTimeout(() => toast("Trying the fast ares core on this Mac. It happens once and can take a few minutes.", 180000), 1500);
   let picture = settings.picture;
@@ -326,7 +328,7 @@ function endSession() {
   session = null; frame = null; paused = false;
   canvas.hidden = false; $("#gl-screen").hidden = true;
   input.enabled = true;
-  $("#pause").hidden = true; controls.close(); padTest.close();
+  $("#pause").hidden = true; controls.close(); padTest.close(); recordings.close();
   $("#game").hidden = true; $("#launcher").hidden = false;
   $$(".go").forEach((b) => { b.disabled = false; });
   $("#hud-net").textContent = ""; $("#hud-fps").textContent = "";
@@ -349,7 +351,9 @@ function act(a) {
   if (a === "resume") togglePause(false);
   else if (a === "record") { recorder.toggle(); if (paused) togglePause(false); }
   else if (a === "clip") { recorder.clip(); if (paused) togglePause(false); }
-  else if (a === "recordings") host.openRecordDir(settings.recordDir);
+  else if (a === "recordings") recordings.open();
+  else if (a === "close-recordings") recordings.close();
+  else if (a === "close-recording") recordings.closeVideo();
   else if (a === "fullscreen") host.fullscreen();
   else if (a === "controls") controls.open();
   else if (a === "close-controls") controls.close();
@@ -360,9 +364,10 @@ function act(a) {
 }
 
 async function startRecorder(m) {
-  const s = session, dir = await host.recordDir(settings.recordDir);
+  const s = session, dir = await host.recordDir(settings.recordDir), name = s.romName.replace(/\.[^.]+$/, "");
+  const game = await host.romTitle(s.rom) || name;
   if (session !== s || !worker) return;
-  recorder.start(worker, { rate: m.sampleRate, aspect: m.aspect || 4 / 3, name: s.romName.replace(/\.[^.]+$/, ""), dir, keep: settings.quickCapture });
+  recorder.start(worker, { rate: m.sampleRate, aspect: m.aspect || 4 / 3, name, game, dir, keep: settings.quickCapture });
 }
 function showRecorder() {
   const { recording, seconds, keep, worker: there } = recorder;

@@ -5,17 +5,17 @@
 class Recorder {
   // changed(): something to draw anew; say(text, ms): a message for the player
   constructor({ changed, say }) { this.changed = changed; this.say = say; this.worker = null; this.reset(); }
-  reset() { this.on = false; this.recording = false; this.asked = false; this.seconds = 0; }
+  reset() { this.on = false; this.recording = false; this.asked = false; this.seconds = 0; this.file = null; }
 
   // emulator: the session's emu-worker. keep: seconds of quick capture, or 0
-  start(emulator, { rate, aspect, name, dir, keep }) {
+  start(emulator, { rate, aspect, name, game, dir, keep }) {
     this.reset(); this.keep = keep; this.emulator = emulator;
     const { port1, port2 } = new MessageChannel();
     emulator.postMessage({ type: "recorder-port", port: port1 }, [port1]);
     const w = this.worker = new Worker("recorder-worker.js");
     w.onmessage = (e) => { if (this.worker === w || e.data.type === "saved" || e.data.type === "log") this.heard(e.data); };
     w.onerror = (e) => { if (this.worker === w) { this.lost(e.message); } };
-    w.postMessage({ type: "start", port: port2, rate, aspect, name, dir, keep }, [port2]);
+    w.postMessage({ type: "start", port: port2, rate, aspect, name, game, dir, keep }, [port2]);
     this.changed();
   }
   heard(m) {
@@ -23,10 +23,10 @@ class Recorder {
     if (m.type === "open") {
       this.on = true;
       if (!m.hardware) this.say("No video chip found here: the processor records, at 720 lines. The game may slow down.", 6000);
-    } else if (m.type === "recording") { this.recording = true; this.asked = false; this.seconds = 0; }
+    } else if (m.type === "recording") { this.recording = true; this.asked = false; this.seconds = 0; this.file = m.file; }
     else if (m.type === "progress") this.seconds = m.seconds;
     else if (m.type === "saved") {
-      if (!m.clip) { this.recording = this.asked = false; if (!this.keep) this.on = false; }
+      if (!m.clip) { this.recording = this.asked = false; this.file = null; if (!this.keep) this.on = false; }
       if (m.nothing) this.say("Nothing to save yet.");
       else this.say(`${m.clip ? "Clip" : "Recording"} saved, ${Recorder.time(m.seconds)}: ${m.file.split(/[\\/]/).pop()}`, 5000);
     } else if (m.type === "failed") { this.reset(); this.say(`Recording stopped: ${m.text}`, 8000); }
