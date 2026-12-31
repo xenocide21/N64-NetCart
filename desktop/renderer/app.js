@@ -42,7 +42,7 @@ async function init() {
   input.onCapture = (what) => { if (session && session.started) act(what); };
   // a recording is finished before the window closes
   addEventListener("beforeunload", (e) => { if (recorder.recording) { e.preventDefault(); recorder.end().then(() => close()); } });
-  padNav = new PadNav({ input, asking: () => (controls.isOpen && controls.waiting ? controls.waiting.device : null),
+  padNav = new PadNav({ input, asking: () => controls.asking(),
     start: async (rom) => { if (rom && rom !== settings.rom) await pickRom(rom); launch(settings.mode || "offline"); },
     tab: (by) => { const all = $$(".mode"), at = all.findIndex((b) => b.dataset.mode === settings.mode); selectMode(all[(at + by + all.length) % all.length].dataset.mode); } });
   input.onMenu = () => { if (session && session.started) togglePause(); };

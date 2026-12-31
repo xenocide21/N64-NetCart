@@ -114,7 +114,14 @@ class ControlsMenu {
     const name = this.sourceName(device, source);
     this.store(device, m);
     this.say(`${ACTION_NAMES[action]} is now ${name}.` + (was && was !== action ? ` It was ${ACTION_NAMES[was]} before.` : ""));
+    this.answered = true;         // that press was for here, not for pad-nav.js
     this.next();
+  }
+  // the device a press is waited for; also once after it came, however slow the pictures are
+  asking() {
+    if (!this.isOpen) return null;
+    const just = this.answered; this.answered = false;
+    return this.waiting ? this.waiting.device : just ? "pad" : null;
   }
 
   // ---- asking
@@ -157,12 +164,12 @@ class ControlsMenu {
     requestAnimationFrame(() => this.watch());
     const pads = NetCartInput.Input.gamepads();
     for (const gp of pads) {
+      if (gp.id !== this.pad && (!pads.some((p) => p.id === this.pad) || gp.buttons.some((b) => b.pressed))) { this.pad = gp.id; this.draw(); }
       if (this.waiting && this.waiting.device === "pad") {
         const source = this.pressedNow(gp);
         if (!source) continue;
         this.pad = gp.id; this.assign(source); break;
       }
-      if (gp.id !== this.pad && (!pads.some((p) => p.id === this.pad) || gp.buttons.some((b) => b.pressed))) { this.pad = gp.id; this.draw(); }
     }
     if (this.pad && !pads.some((gp) => gp.id === this.pad)) { this.pad = null; this.draw(); }
     const gp = pads.find((p) => p.id === this.pad);
