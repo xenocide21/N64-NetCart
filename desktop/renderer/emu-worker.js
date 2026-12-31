@@ -87,7 +87,7 @@ self.onmessage = (e) => {
     else if (m.type === "input") { pad = m; padsNew = true; }
     else if (m.type === "picture-back") { away--; spare.push(m.buffer); }
     else if (m.type === "sound-port") soundPort = m.port;
-    else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (paused && opx) post({ type: "rumble-stop" }); }
+    else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (soundPort) soundPort.postMessage({ paused }); if (paused && opx) post({ type: "rumble-stop" }); }
     else if (m.type === "reset") { if (M) M._or_reset(); }
     else if (m.type === "stop") stop();
   } catch (err) { fail(err); }

@@ -53,4 +53,32 @@ for (const [name, cost] of Object.entries(CASES)) {
   const ok = !breaks && !clicks && low > 0.97 && high < 1.03; if (!ok) bad++;
   console.log(`${name.padEnd(27)} gaps ${breaks} (${(silent / SR * 1000).toFixed(0)} ms)  clicks ${clicks}  pitch ${(low * 100).toFixed(1)}% to ${(high * 100).toFixed(1)}%  ${ok ? "ok" : "BROKEN"}`);
 }
+// The sound has to end when no more comes: paused (the app's menu), or the
+// emulator stands still. Then it goes on without a click.
+for (const how of ["paused", "standing still"]) {
+  let Player;
+  vm.runInNewContext(fs.readFileSync(file, "utf8"), { sampleRate: SR, Math, Float32Array,
+    AudioWorkletProcessor: class { constructor() { this.port = { postMessage() {} }; } }, registerProcessor: (n, c) => { Player = c; } });
+  const p = new Player(), L = new Float32Array(128), R = new Float32Array(128), played = [];
+  let made = 0, owed = 0;
+  for (let block = 0; block * 128 < SR * 6; block++) {
+    const now = block * 128 / SR, off = now >= 2 && now < 4;
+    if (how === "paused" && block === Math.ceil(2 * SR / 128)) p.port.onmessage({ data: { paused: true } });
+    if (how === "paused" && block === Math.ceil(4 * SR / 128)) p.port.onmessage({ data: { paused: false } });
+    if (!off) owed += 128;
+    while (owed >= FIELD) {
+      const s = new Int16Array(FIELD * 2);
+      for (let i = 0; i < FIELD; i++) s[i * 2] = s[i * 2 + 1] = 12000 * Math.sin((made + i) * 2 * Math.PI * 300 / SR);
+      made += FIELD; owed -= FIELD; p.port.onmessage({ data: { samples: s } });
+    }
+    p.process([], [[L, R]]);
+    played.push(...L);
+  }
+  let last = 0, clicks = 0;
+  for (let i = 2 * SR; i < 4 * SR; i++) if (played[i] !== 0) last = i;
+  for (let i = SR; i < played.length; i++) if (Math.abs(played[i] - played[i - 1]) > 0.05) clicks++;
+  const after = last ? Math.round((last / SR - 2) * 1000) : 0, back = played.slice(5 * SR).some((x) => Math.abs(x) > 0.2);
+  const ok = after <= (how === "paused" ? 20 : 300) && !clicks && back; if (!ok) bad++;
+  console.log(`${how.padEnd(27)} silent after ${after} ms  clicks ${clicks}  ${back ? "goes on afterwards" : "stays SILENT"}  ${ok ? "ok" : "BROKEN"}`);
+}
 process.exit(bad ? 1 : 0);
