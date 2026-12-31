@@ -9,7 +9,7 @@
 // Times are the console's own (see Clock in emu-worker.js), so a hitch of the
 // emulator is not in the video, and neither are the menu's pauses.
 "use strict";
-/* global self, require, importScripts, Mp4Writer, VideoEncoder, VideoFrame, AudioEncoder, AudioData, OffscreenCanvas */
+/* global self, require, importScripts, Mp4Writer, VideoEncoder, VideoFrame, AudioEncoder, AudioData */
 importScripts("mp4.js");
 const fs = require("fs"), path = require("path");
 
@@ -23,11 +23,10 @@ const post = (m) => self.postMessage(m);
 const log = (text) => post({ type: "log", text: `recorder: ${text}` });
 
 let emulator = null, rate = 44100, aspect = 4 / 3, name = "game", game = "", dir = "", keep = 0;
-let video = null, audio = null, canvas = null, ctx = null, size = null, videoInfo = null, audioInfo = null, opening = null;
+let video = null, audio = null, size = null, videoInfo = null, audioInfo = null, opening = null;
 let ring = { pictures: [], sound: [] };              // encoded, oldest first: { data, at, key, duration }
 let take = null;                                     // the recording under way
-const DIRECT = process.env.NETCART_RECORD === "direct";    // a test: no canvas in between
-let drawn = false, last = null;                      // there is a picture to show again
+let last = null;                                     // the last picture, to show it again
 let settled = Infinity;                              // a file ends here
 let lastKey = -Infinity, soundAt = null, left = 0, seen = 0;
 let chain = Promise.resolve();                       // one order after the other
@@ -79,9 +78,6 @@ async function open() {
   const c = await choose(), s = await chooseSound();
   size = { width: c.width, height: c.height, hardware: c.hardwareAcceleration === "prefer-hardware" };
   log(`${c.codec} ${c.width}x${c.height}, ${size.hardware ? "video chip" : "processor"}; sound ${s ? s.codec : "none"} ${rate} Hz`);
-  canvas = new OffscreenCanvas(c.width, c.height);
-  ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
-  ctx.imageSmoothingQuality = "medium";
   ring = { pictures: [], sound: [] }; lastKey = -Infinity; soundAt = null; videoInfo = audioInfo = null;
   let ready; opening = new Promise((ok) => { ready = ok; });
   const v = new VideoEncoder({
@@ -115,7 +111,7 @@ function close() {
   if (emulator) emulator.postMessage({ on: false });
   const v = video, a = audio;
   if (last) last.close();
-  video = audio = canvas = ctx = last = null; drawn = false; ring = { pictures: [], sound: [] };
+  video = audio = last = null; ring = { pictures: [], sound: [] };
   for (const x of [v, a]) try { if (x && x.state !== "closed") x.close(); } catch (e) {}
 }
 
@@ -124,8 +120,8 @@ function picture(m) {
   try {
     if (video && room()) {
       const f = new VideoFrame(m.buffer, { format: "RGBX", codedWidth: m.w, codedHeight: m.h, timestamp: m.at });
-      if (DIRECT) { if (last) last.close(); last = f; encoded(f, m.at); }
-      else try { encode(f, m.at); } finally { f.close(); }
+      if (last) last.close();
+      last = f; encode(f, m.at);
     }
   } catch (e) { fail(e); }
   emulator.postMessage({ back: m.buffer }, [m.buffer]);       // the emulator uses its memory again
@@ -134,9 +130,9 @@ function picture(m) {
 // the same picture for another field: what was drawn last is still there
 function again(at) {
   try {
-    if (!video || !drawn || !room()) return;
-    const f = new VideoFrame(DIRECT ? last : canvas, { timestamp: at, alpha: "discard" });
-    try { encoded(f, at); } finally { f.close(); }
+    if (!video || !last || !room()) return;
+    const f = new VideoFrame(last, { timestamp: at });
+    try { encode(f, at); } finally { f.close(); }
   } catch (e) { fail(e); }
 }
 // a game on the hardware renderer (GLideN64)
@@ -147,13 +143,9 @@ function room() {
   if (video.encodeQueueSize < WAITING) return true;
   left++; return false;
 }
+// The encoder brings a picture to the video's size itself. (Drawing it on a
+// canvas first costs the emulator 3 to 4 ms a field in HD.)
 function encode(f, at) {
-  ctx.drawImage(f, 0, 0, size.width, size.height);            // the N64's pixels are not square: here they become so
-  const out = new VideoFrame(canvas, { timestamp: at, alpha: "discard" });
-  try { encoded(out, at); } finally { out.close(); }
-}
-function encoded(f, at) {
-  drawn = true;
   const keyFrame = at / 1e6 - lastKey >= KEY_EVERY - 0.005;
   if (keyFrame) lastKey = at / 1e6;
   video.encode(f, { keyFrame });
