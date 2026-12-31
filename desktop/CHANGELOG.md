@@ -4,6 +4,16 @@ Each version here is a release: the version in `package.json`, this file and
 the git tag `desktop-v<version>` go together (see "Releases" in README.md).
 The window shows its version at the bottom of the launcher.
 
+## 0.6.1 (2026-12-30)
+
+- **Music keeps its pitch when the emulator is held up.** The sound player used to
+  slow down after every short hitch and then speed up again, so music wavered: one
+  hitch of 0.1 s pulled the pitch down to 70%. Now a few milliseconds are played
+  twice, or left out, where the sound fits together. `node test/audio-slow.js`
+  checks the pitch, gaps and clicks.
+- Sound goes straight from the emulator to the player, so drawing a large picture
+  cannot hold it up. `log.txt` says every 20 seconds how often the sound ran short.
+
 ## 0.6.0 (2026-12-29)
 
 - **HD picture.** The launcher has a Picture setting: Original (the default, as

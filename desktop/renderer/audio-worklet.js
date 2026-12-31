@@ -1,61 +1,113 @@
 // Plays the core's audio from a ring buffer. The core hands over samples in
-// bursts (whenever the game's audio DMA finishes), so this keeps a cushion.
+// bursts, so this keeps a cushion.
 //
 // When the emulator runs below full speed there is less sound than time to
-// fill. Playing silence in the gaps crackles, so the player slows down a
-// little instead: the pitch drops with the game's speed and nothing is cut.
-// At full speed the samples pass through untouched.
+// fill. Silence in the gaps crackles, and playing slower bends the pitch, which
+// is easy to hear in music. So a few milliseconds are played twice instead,
+// joined where the sound repeats itself best. When there is too much (after
+// the emulator has caught up) a few are left out in the same way. Everything
+// else passes through untouched.
 "use strict";
-/* global registerProcessor, AudioWorkletProcessor */
+/* global registerProcessor, AudioWorkletProcessor, sampleRate */
 
-const TARGET = 0.1;                              // seconds of sound to keep in hand
-const SLACK = 0.35;                              // how far from it, as a share, before the speed changes
-const SLOWEST = 0.6, FASTEST = 1.04;
+const ms = (n) => Math.round(sampleRate * n / 1000);
+const TARGET = ms(100);                          // sound to keep in hand
+const LOW = ms(65), HIGH = ms(160);              // below: play some twice; above: leave some out
+const FADE = ms(8);                              // each join
+const SHORTEST = ms(4), LONGEST = ms(25);        // how much is repeated or left out at a time
+const SIZE = 1 << 16, MASK = SIZE - 1;           // stereo frames, about 1.5 s; what was played stays for a while
+const MOST = SIZE >> 1;                          // more than this is dropped
 
 class RingPlayer extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.size = 1 << 15;                         // stereo frames (~0.74 s at 44.1 kHz)
-    this.l = new Float32Array(this.size); this.r = new Float32Array(this.size);
-    this.read = 0; this.write = 0; this.volume = 1;   // read may lie between two samples
-    this.target = Math.round(sampleRate * TARGET);    // eslint-disable-line no-undef
-    this.level = this.target; this.rate = 1; this.filling = true;
-    this.port.onmessage = (e) => {
-      const m = e.data;
-      if (m.volume !== undefined) this.volume = m.volume;
-      if (m.clear) { this.read = this.write = 0; this.filling = true; }
-      if (m.samples) this.push(m.samples);
-    };
+    this.l = new Float32Array(SIZE); this.r = new Float32Array(SIZE);
+    this.here = new Float32Array(FADE); this.there = new Float32Array(LONGEST + FADE);
+    this.volume = 1;
+    this.joins = this.dry = this.time = 0;       // for log.txt, every 20 seconds
+    this.clear();
+    for (let i = 0; i < 20; i++) this.match(-1, LONGEST);   // so that it is compiled before it is needed
+    this.port.onmessage = (e) => this.take(e.data);
   }
-  get fill() { return (this.write - this.read + this.size) % this.size; }
+  clear() {
+    this.read = this.write = 0;                  // these only grow; & MASK gives the place
+    this.filling = true; this.gain = 0;          // gain: silence and sound meet softly
+    this.fade = 0; this.other = 0;               // a join: frames left of it, and where the old sound goes on
+    this.rest = 0;                               // frames until the next join may come
+  }
+  take(m) {
+    if (m.port) m.port.onmessage = (e) => this.take(e.data);     // straight from the emulator's thread
+    if (m.volume !== undefined) this.volume = m.volume;
+    if (m.clear) this.clear();
+    if (m.samples) this.push(m.samples);
+  }
   push(s) {
-    const n = s.length >> 1, max = this.size >> 2;     // keep latency below ~0.18 s
-    for (let i = 0; i < n; i++) {
-      this.l[this.write] = s[i * 2] / 32768; this.r[this.write] = s[i * 2 + 1] / 32768;
-      this.write = (this.write + 1) % this.size;
+    const n = s.length >> 1;
+    for (let i = 0; i < n; i++, this.write++) {
+      this.l[this.write & MASK] = s[i * 2] / 32768; this.r[this.write & MASK] = s[i * 2 + 1] / 32768;
     }
-    if (this.fill > max) this.read = (this.write - max + this.size) % this.size;
+    if (this.write - this.read > MOST) { this.read = this.write - TARGET; this.fade = 0; this.gain = 0; }
   }
+
+  // How far from here (sign: -1 back, 1 ahead) the sound is most like it is here.
+  // longest: the most that may be left out or repeated
+  // (it has to be quick: a block of sound is due every 3 ms)
+  match(sign, longest) {
+    const { here, there } = this, from = sign < 0 ? this.read - longest : this.read, { l, r, read } = this;
+    for (let i = 0; i < FADE; i++) here[i] = l[(read + i) & MASK] + r[(read + i) & MASK];
+    for (let i = 0; i < longest + FADE; i++) there[i] = l[(from + i) & MASK] + r[(from + i) & MASK];
+    let best = longest, most = -Infinity;
+    const look = (first, last, by, step) => {
+      for (let d = first; d <= last; d += by) {
+        const at = sign < 0 ? longest - d : d;
+        let ab = 0, bb = 1e-9;
+        for (let i = 0; i < FADE; i += step) { const b = there[at + i]; ab += here[i] * b; bb += b * b; }
+        const like = ab / Math.sqrt(bb);
+        if (like > most) { most = like; best = d; }
+      }
+    };
+    look(SHORTEST, longest, 5, 6);
+    const near = best; most = -Infinity;
+    look(Math.max(SHORTEST, near - 4), Math.min(longest, near + 4), 1, 2);
+    return best;
+  }
+  join(distance) { this.joins++; this.other = this.read; this.read += distance; this.fade = FADE; }
+
   process(inputs, outputs) {
-    const [L, R] = outputs[0], fill = this.fill;
-    if (this.filling && fill >= this.target) { this.filling = false; this.level = fill; this.rate = 1; }
+    const [L, R] = outputs[0], { l, r } = this;
+    let fill = this.write - this.read;
+    if ((this.time += L.length) >= ms(20000)) {
+      if (this.joins || this.dry) this.port.postMessage({ seconds: 20, joins: this.joins, dry: this.dry });
+      this.joins = this.dry = this.time = 0;
+    }
+    if (this.filling && fill >= TARGET) this.filling = false;
     if (this.filling) { L.fill(0); R.fill(0); return true; }
 
-    // follow the average level, not the bursts, and change speed gently
-    this.level += (fill - this.level) * 0.03;
-    const off = this.level / this.target - 1;
-    const want = off < -SLACK ? 1 + (off + SLACK) * 1.2 : off > SLACK ? 1 + (off - SLACK) * 0.1 : 1;
-    this.rate += (Math.min(FASTEST, Math.max(SLOWEST, want)) - this.rate) * 0.05;
-    if (want === 1 && Math.abs(this.rate - 1) < 0.0005) { this.rate = 1; this.read = Math.floor(this.read); }
+    if (!this.fade && this.rest <= 0) {
+      if (fill < LOW && fill > FADE + L.length && this.read > LONGEST) {
+        this.join(-this.match(-1, LONGEST));
+        this.rest = Math.max(0, fill - ms(30));                  // the less there is, the sooner the next
+      } else if (fill > HIGH) {
+        this.join(this.match(1, LONGEST));
+        this.rest = ms(40);
+      }
+      fill = this.write - this.read;
+    }
+    if (!this.fade) this.rest -= L.length;
 
-    let left = fill;
     for (let i = 0; i < L.length; i++) {
-      if (left < 2) { this.filling = true; L.fill(0, i); R.fill(0, i); break; }   // ran dry after all
-      const a = Math.floor(this.read), b = (a + 1) % this.size, t = this.read - a;
-      L[i] = (this.l[a] + (this.l[b] - this.l[a]) * t) * this.volume;
-      R[i] = (this.r[a] + (this.r[b] - this.r[a]) * t) * this.volume;
-      this.read += this.rate; left -= this.rate;
-      if (this.read >= this.size) this.read -= this.size;
+      const left = this.write - this.read;
+      if (left <= 0) { this.dry++; this.filling = true; this.gain = 0; this.fade = 0; L.fill(0, i); R.fill(0, i); break; }   // ran dry after all
+      const a = this.read++ & MASK;
+      let x = l[a], y = r[a];
+      if (this.fade) {
+        const t = this.fade-- / (FADE + 1), b = this.other++ & MASK;
+        x += (l[b] - x) * t; y += (r[b] - y) * t;
+      }
+      // in softly after silence, and out softly before it
+      this.gain = Math.min(1, this.gain + 1 / FADE);
+      const g = Math.min(this.gain, left / FADE) * this.volume;
+      L[i] = x * g; R[i] = y * g;
     }
     return true;
   }

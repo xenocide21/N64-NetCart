@@ -13,6 +13,7 @@ let pad = { mask: 0, ax: 0, ay: 0 };
 let savePath = null, sramSaved = null, lastSramCheck = 0;
 let fps = 60, next = 0, frames = 0, fpsT0 = 0, fpsShown = 0;
 let pictures = 0, picturesSeen = 0;    // new ones handed to the window; the engine's own count
+let soundPort = null;      // to the sound player, once it is there
 let netState = null;
 let hw = false;            // drawing with WebGL (GLideN64) on the window's #gl-screen
 
@@ -85,6 +86,7 @@ self.onmessage = (e) => {
     if (m.type === "start") start(m).catch(fail);
     else if (m.type === "input") { pad = m; padsNew = true; }
     else if (m.type === "picture-back") { away--; spare.push(m.buffer); }
+    else if (m.type === "sound-port") soundPort = m.port;
     else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (paused && opx) post({ type: "rumble-stop" }); }
     else if (m.type === "reset") { if (M) M._or_reset(); }
     else if (m.type === "stop") stop();
@@ -298,7 +300,8 @@ function runFrame(now) {
   if (n > 0 && !(heldUp && now - heldUp > 1000)) {   // nor does sound pile up
     const a = new Int16Array(n * 2);
     a.set(new Int16Array(M.HEAPU8.buffer, M._or_audio(), n * 2));
-    post({ type: "audio", samples: a }, [a.buffer]);
+    if (soundPort) soundPort.postMessage({ samples: a }, [a.buffer]);
+    else post({ type: "audio", samples: a }, [a.buffer]);
   }
   M._or_audio_clear();
   if (esp) esp.tick(now);
