@@ -33,6 +33,10 @@ function check(file, least, most) {
   console.log(`  ${flashes.length} flashes, ${beeps.length} beeps, sound after picture by ${off.map((d) => Math.round(d * 1000)).join(" ")} ms`);
   assert(flashes.length >= Math.floor(seconds) - 1 && off.length >= flashes.length - 1, "flashes or beeps are missing");
   assert(off.every((d) => Math.abs(d) < 0.05), "sound and picture are apart");
+  const gray = run("ffmpeg", "-v", "error", "-i", file, "-vf", "crop=iw:ih/8:0:0,scale=1:1,format=rgb24", "-f", "rawvideo", "-").stdout;
+  const levels = [...new Set(gray)].sort((a, b) => a - b);
+  console.log(`  gray 64 became ${levels.join(" ")}, the stream says ${v.color_range}`);
+  assert(levels[0] >= 61 && levels[levels.length - 1] <= 67 && v.color_range !== "pc", "the levels are wrong");
   // one flash a second of the console's time: a hole or a pause in the recording would show here
   for (let i = 1; i < flashes.length; i++) assert(Math.abs(flashes[i] - flashes[i - 1] - 1) < 0.05, `flashes ${flashes[i - 1]} and ${flashes[i]}`);
 }

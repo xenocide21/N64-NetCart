@@ -39,6 +39,50 @@ function colr(c) {
   return box("colr", text("nclx"), u16(PRIMARIES[c.primaries], TRANSFER[c.transfer], COLORS[c.matrix]), [c.fullRange ? 0x80 : 0]);
 }
 
+// H.264's own description (avcC) with "video_full_range_flag" set to what is
+// true: some encoders' headers contradict their pictures, and players believe
+// the header. Unchanged when it does not have that flag.
+function setRange(avcC, fullRange) {
+  const n = avcC[6] << 8 | avcC[7], sps = [];
+  for (let i = 8, zeros = 0; i < 8 + n; i++) {          // without the bytes that only keep start codes out
+    if (zeros >= 2 && avcC[i] === 3) { zeros = 0; continue; }
+    zeros = avcC[i] ? 0 : zeros + 1; sps.push(avcC[i]);
+  }
+  let at = 8;
+  const bit = () => { if (at >= sps.length * 8) throw new Error("the header ends early"); const b = sps[at >> 3] >> (7 - (at & 7)) & 1; at++; return b; };
+  const bits = (k) => { let v = 0; while (k--) v = v * 2 + bit(); return v; };
+  const ue = () => { let k = 0; while (!bit()) k++; return 2 ** k - 1 + bits(k); };
+  try {
+    const profile = bits(8); bits(16); ue();
+    if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profile)) {
+      if (ue() === 3) bit();
+      ue(); ue(); bit();
+      if (bit()) return avcC;                           // scaling lists: no encoder here writes them
+    }
+    ue();
+    const order = ue();
+    if (order === 0) ue(); else if (order === 1) { bit(); ue(); ue(); for (let k = ue(); k > 0; k--) ue(); }
+    ue(); bit(); ue(); ue();
+    if (!bit()) bit();
+    bit();
+    if (bit()) { ue(); ue(); ue(); ue(); }
+    if (!bit()) return avcC;                            // no VUI
+    if (bit() && bits(8) === 255) bits(32);
+    if (bit()) bit();
+    if (!bit()) return avcC;
+    bits(3);
+  } catch (e) { return avcC; }
+  const mask = 0x80 >> (at & 7);
+  if (!!(sps[at >> 3] & mask) === !!fullRange) return avcC;
+  sps[at >> 3] ^= mask;
+  const out = [];
+  for (let i = 0, zeros = 0; i < sps.length; i++) {
+    if (zeros >= 2 && sps[i] <= 3) { out.push(3); zeros = 0; }
+    zeros = sps[i] ? 0 : zeros + 1; out.push(sps[i]);
+  }
+  return join([avcC.subarray(0, 6), u16(out.length), out, avcC.subarray(8 + n)]);
+}
+
 class Mp4Writer {
   // video: { width, height, description (avcC), colorSpace }
   // audio: { codec: "aac" or "opus", sampleRate, channels, description, bitrate }, or null
@@ -153,4 +197,4 @@ class Mp4Writer {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { Mp4Writer, NOTE_ID };
+if (typeof module !== "undefined") module.exports = { Mp4Writer, setRange, NOTE_ID };

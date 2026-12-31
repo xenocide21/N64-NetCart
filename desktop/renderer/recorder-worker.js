@@ -9,7 +9,7 @@
 // Times are the console's own (see Clock in emu-worker.js), so a hitch of the
 // emulator is not in the video, and neither are the menu's pauses.
 "use strict";
-/* global self, require, importScripts, Mp4Writer, VideoEncoder, VideoFrame, AudioEncoder, AudioData */
+/* global self, require, importScripts, Mp4Writer, setRange, VideoEncoder, VideoFrame, AudioEncoder, AudioData */
 importScripts("mp4.js");
 const fs = require("fs"), path = require("path");
 
@@ -26,7 +26,10 @@ let emulator = null, rate = 44100, aspect = 4 / 3, name = "game", game = "", dir
 let video = null, audio = null, size = null, videoInfo = null, audioInfo = null, opening = null;
 let ring = { pictures: [], sound: [] };              // encoded, oldest first: { data, at, key, duration }
 let take = null;                                     // the recording under way
+let fromMemory = false;                              // pictures come as bytes, not from the graphics card
+let squeeze = false;                                 // make the picture's levels 16 to 235 here
 let last = null;                                     // the last picture, to show it again
+let newest = 0, goodFrom = 0;                        // the last picture handed to the encoder; the first with right levels
 let settled = Infinity;                              // a file ends here
 let lastKey = -Infinity, soundAt = null, left = 0, seen = 0;
 let chain = Promise.resolve();                       // one order after the other
@@ -84,7 +87,7 @@ async function open() {
     error: (e) => { if (video === v) fail(e); },
     output: (chunk, meta) => {
       const d = meta && meta.decoderConfig;
-      if (d && d.description) videoInfo = { width: c.width, height: c.height, description: bytes(d.description), colorSpace: d.colorSpace };
+      if (d && d.description) described(c, d);
       const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
       got(ring.pictures, { data, at: chunk.timestamp / 1e6, key: chunk.type === "key" });
       if (videoInfo && (audioInfo || !audio)) ready();
@@ -105,13 +108,34 @@ async function open() {
   emulator.postMessage({ on: true });
   post({ type: "open", hardware: size.hardware });
 }
+// Videos have levels from 16 (black) to 235 (white), and every player takes
+// them so. Some encoders keep a picture's 0 to 255 when it comes from memory,
+// and say so (or not: Windows' puts the wrong flag into the video, and dark
+// places turn black). Then the levels are brought to 16 to 235 before.
+function described(c, d) {
+  const full = !!(d.colorSpace && d.colorSpace.fullRange && !fromMemory);        // from the graphics card: as it is
+  const color = d.colorSpace && { primaries: d.colorSpace.primaries, transfer: d.colorSpace.transfer, matrix: d.colorSpace.matrix, fullRange: full };
+  if (d.colorSpace && d.colorSpace.fullRange && fromMemory && !squeeze) {
+    // what was encoded until now had the wrong levels: no file begins with it
+    squeeze = true; goodFrom = newest + 1; lastKey = -Infinity;
+    log("the encoder keeps full levels, so they are adjusted here");
+  }
+  videoInfo = { width: c.width, height: c.height, description: setRange(bytes(d.description), full), colorSpace: color };
+}
+function levels(buffer) {
+  const p = new Uint32Array(buffer);
+  for (let i = 0; i < p.length; i++) {
+    const x = p[i];
+    p[i] = 0xff101010 + (Math.imul(x & 0xff00ff, 220) >>> 8 & 0xff00ff) + (Math.imul(x >>> 8 & 0xff, 220) & 0xff00);
+  }
+}
 const bytes = (b) => (ArrayBuffer.isView(b) ? new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) : new Uint8Array(b.slice(0)));
 
 function close() {
   if (emulator) emulator.postMessage({ on: false });
   const v = video, a = audio;
   if (last) last.close();
-  video = audio = last = null; ring = { pictures: [], sound: [] };
+  video = audio = last = null; squeeze = false; goodFrom = 0; ring = { pictures: [], sound: [] };
   for (const x of [v, a]) try { if (x && x.state !== "closed") x.close(); } catch (e) {}
 }
 
@@ -119,6 +143,8 @@ function close() {
 function picture(m) {
   try {
     if (video && room()) {
+      fromMemory = true;
+      if (squeeze) levels(m.buffer);
       const f = new VideoFrame(m.buffer, { format: "RGBX", codedWidth: m.w, codedHeight: m.h, timestamp: m.at });
       if (last) last.close();
       last = f; encode(f, m.at);
@@ -148,6 +174,7 @@ function room() {
 function encode(f, at) {
   const keyFrame = at / 1e6 - lastKey >= KEY_EVERY - 0.005;
   if (keyFrame) lastKey = at / 1e6;
+  newest = at;
   video.encode(f, { keyFrame });
 }
 
@@ -265,7 +292,7 @@ async function stop() {
 async function clip() {
   if (!keep || !video) return;
   await settle();
-  const first = ring.pictures.find((p) => p.key);
+  const first = ring.pictures.find((p) => p.key && p.at * 1e6 > goodFrom);
   if (!first) { post({ type: "saved", nothing: true }); return; }
   const t = begin(" clip", first.at);
   try { flush(t, true); } catch (e) { fs.closeSync(t.fd); throw e; }
