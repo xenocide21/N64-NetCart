@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetCart simulator</title>
+<meta name="claude:search" content="A browser simulator of NetCart Desktop: up to four Nintendo 64 emulators run side by side in windows, find each other over a simulated Wi-Fi network, join one lobby and share a small 3D scene. The visitor picks how many consoles run, takes control of any of them, and changes the network's delay and packet loss. Dark navy app look.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="simulator.css">
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="4 4 40 40" aria-hidden="true"><g transform="translate(4 4)" fill="#ffd479"><path d="M9 6 16 20M31 8 24 18.8M16 20 11 34M24 18.8 31 33" stroke="#ffd479" stroke-opacity=".5" stroke-width="1.4" fill="none"/><circle cx="9" cy="6" r="2.8"/><circle cx="31" cy="8" r="2.6"/><circle cx="16" cy="20" r="2"/><circle cx="20" cy="19.4" r="2"/><circle cx="24" cy="18.8" r="2"/><circle cx="11" cy="34" r="2.6"/><circle cx="31" cy="33" r="3"/></g></svg>
+  <h1>NetCart simulator</h1>
+  <div class="count" role="group" aria-label="Consoles running"><span>Consoles</span><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button></div>
+  <label class="tick"><input id="auto" type="checkbox" checked> Play by itself</label>
+  <label class="tick"><input id="sound" type="checkbox" checked> Sound</label>
+</header>
+<main>
+  <section id="desk" aria-label="Consoles"></section>
+  <aside>
+    <h2>Between the consoles</h2>
+    <canvas id="net" aria-label="Packets travelling between the consoles"></canvas>
+    <p id="flow" class="muted">No traffic yet</p>
+    <label class="dial"><span>Delay <b id="delay-now"></b></span><input id="delay" type="range" min="1" max="150" value="4"></label>
+    <label class="dial"><span>Lost packets <b id="loss-now"></b></span><input id="loss" type="range" min="0" max="40" value="1"></label>
+    <ol id="log" aria-label="What happened"></ol>
+    <p class="muted small">Real N64 emulators run a real ROM with NetCart's real protocol. Only the network is simulated, because a web page can't open the UDP link that <a href="https://github.com/xenocide21/N64-NetCart/releases" target="_blank" rel="noopener">NetCart Desktop</a> uses. <a href="LICENSES.txt" target="_blank" rel="noopener">Licenses</a></p>
+  </aside>
+</main>
+<footer><span><b>Arrows</b> move</span><span><b>Space</b> hop, OK</span><span><b>B</b> shape, back</span><span><b>C</b> color</span><span><b>Enter</b> Start</span><span class="wide">or a gamepad, or drag on the picture</span></footer>
+<div id="intro"><div>
+  <h2>Up to four N64s, one game</h2>
+  <p>Each window is its own emulator with a NetCart plugged in. Watch them find each other, then take control of any of them.</p>
+  <button id="start" class="primary" disabled>Loading…</button>
+  <p id="problem" role="alert" hidden></p>
+</div></div>
+<script src="air.js"></script>
+<script src="simulator.js"></script>
+</body>
+</html>

@@ -78,6 +78,7 @@ between a game and NetCart:
 | `desktop/` | **NetCart Desktop**, the emulator app for Windows, Linux and Intel Macs with online play over UDP: host, join, or run a dedicated hub ([desktop/README.md](desktop/README.md)) |
 | `desktop/native/` | The app's native engine: ares' N64 core with the NetCart on its cartridge bus ([desktop/native/README.md](desktop/native/README.md)) |
 | `tools/` | Tests, `games.json`, the list of released games that have to keep working, and `naval_net.z64`, the Naval Combat Operations test ROM |
+| [`web/simulator/`](web/simulator/README.md) | A web page with up to four emulators that meet over a simulated network, to show NetCart in a browser |
 | `docs/` | Screenshots from the tests |
 | `legacy/spec3/` | The earlier design for the Orion web emulator, which read the game's RAM. It cannot exist as hardware and is kept only for reference |
 
