@@ -3,10 +3,10 @@
 const { spawn } = require("child_process"), fs = require("fs"), path = require("path"), os = require("os");
 const [exe, rom, out, secs] = process.argv.slice(2), SECONDS = +secs || 62, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let port = 9340;
-async function one(label, picture, quick, record) {
+async function one(label, picture, quick, record, how) {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), "ncbench-")); port++;
   fs.writeFileSync(path.join(ud, "settings.json"), JSON.stringify({ rom, mode: "offline", core: process.env.CORE || "ares", picture, quickCapture: quick, recordDir: out, volume: 0, romDir: "" }));
-  const p = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-allow-origins=*", ...(process.env.EXTRA || "").split(" ").filter(Boolean)], { env: { ...process.env, NETCART_USER_DATA: ud }, stdio: process.env.SHOW ? "inherit" : "ignore" });
+  const p = spawn(exe, [`--remote-debugging-port=${port}`, "--remote-allow-origins=*", ...(process.env.EXTRA || "").split(" ").filter(Boolean)], { env: { ...process.env, NETCART_USER_DATA: ud, ...(how ? { NETCART_RECORD: how } : {}) }, stdio: process.env.SHOW ? "inherit" : "ignore" });
   try {
     let page; for (let i = 0; i < 24 && !page; i++) { await sleep(500); try { page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page"); } catch (e) { if (i === 23) console.log(e); } }
     const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
@@ -27,6 +27,6 @@ async function one(label, picture, quick, record) {
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const runs = (process.env.RUNS || "1:off 1:rec 4:off 4:rec 4:quick 2s:off 2s:rec").split(" ");
-  for (const r of runs) { const [pic, what] = r.split(":"); await one(`picture ${pic}, ${what}`, pic, what === "quick" ? 60 : 0, what === "rec"); }
+  for (const r of runs) { const [pic, what, how] = r.split(":"); await one(`picture ${pic}, ${what}${how ? ` (${how})` : ""}`, pic, what === "quick" ? 60 : 0, what === "rec", how); }
   process.exit(0);
 })();

@@ -29,7 +29,7 @@ let away = 0, spare = [], heldUp = 0;      // heldUp: since when all were away, 
 let recorder = null, recording = false;
 function recorderSays(m) {
   if (m.back) takeBack(m.back);
-  else { recording = m.on; if (m.on) clock.start(); }
+  else { recording = m.on; if (m.on) { clock.start(); lookedAt = ""; } }
 }
 function takeBack(buffer) { away = Math.max(0, away - 1); spare.push(buffer); }
 
@@ -111,7 +111,7 @@ self.onmessage = (e) => {
     if (m.type === "start") start(m).catch(fail);
     else if (m.type === "input") { pad = m; padsNew = true; }
     else if (m.type === "picture-back") takeBack(m.buffer);
-    else if (m.type === "recorder-port") { recorder = m.port; recorder.onmessage = (ev) => recorderSays(ev.data); }
+    else if (m.type === "recorder-port") { recorder = m.port; lookedAt = ""; recorder.onmessage = (ev) => recorderSays(ev.data); }
     else if (m.type === "recorder-lost") { recorder = null; recording = false; away = 0; }
     else if (m.type === "sound-port") soundPort = m.port;
     else if (m.type === "pause") { paused = !!m.on; next = performance.now(); if (soundPort) soundPort.postMessage({ paused }); if (paused && opx) post({ type: "rumble-stop" }); }
@@ -343,6 +343,20 @@ function runFrame(now) {
   frames++;
 }
 
+// Most games draw 20 or 30 pictures a second and show each for two or three
+// fields. In HD a picture is 5 MB, so one that the window has already is not
+// sent again. This looks at every 61st pixel, and at the engine's own count.
+const STEP = 61;
+let looked = new Uint32Array(0), lookedAt = "", counted = 0;
+function same(at, w, h) {
+  const now = new Uint32Array(M.HEAPU8.buffer, at, w * h), n = Math.floor(now.length / STEP), size = `${w} ${h}`, count = M._or_pictures ? M._or_pictures() : 0;
+  let like = size === lookedAt && count === counted;
+  if (looked.length !== n) looked = new Uint32Array(n);
+  for (let i = 0, k = 0; i < n; i++, k += STEP) if (looked[i] !== now[k]) { looked[i] = now[k]; like = false; }
+  lookedAt = size; counted = count;
+  return like;
+}
+
 function sendFrame() {
   if (hw) {                               // GLideN64 has drawn on #gl-screen already
     if (recording) { const f = new VideoFrame(glCanvas, { timestamp: pictureAt }); recorder.postMessage({ frame: f }, [f]); }
@@ -353,9 +367,10 @@ function sendFrame() {
   if (away >= (recording ? RECORDED : PICTURES)) { heldUp = heldUp || performance.now(); return; }
   heldUp = 0;
   if (M._or_pictures) { const n = M._or_pictures(); if (n !== picturesSeen) { picturesSeen = n; pictures++; } }
+  const at = M._or_fb();                  // asked for once: the native engine copies the picture there on every call
+  if (same(at, w, h)) { if (recording) post({ type: "again", at: pictureAt }); return; }
   spare = spare.filter((b) => b.byteLength === w * h * 4);   // the picture's size may have changed
   const px = new Uint8ClampedArray(spare.pop() || w * h * 4);
-  const at = M._or_fb();                  // asked for once: the native engine copies the picture there on every call
   px.set(M.HEAPU8.subarray(at, at + w * h * 4));
   if (!M.native) {                        // the native engine's is opaque already
     const u = new Uint32Array(px.buffer);

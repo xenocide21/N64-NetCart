@@ -50,7 +50,8 @@ class Recorder {
     if (!this.keep) this.say("Quick capture is off. Switch it on under Recording in the launcher. Hold this button to record.", 5000);
     else this.worker.postMessage({ type: "clip" });
   }
-  picture(f) { this.worker.postMessage({ type: "picture", w: f.w, h: f.h, at: f.at, buffer: f.data.buffer }, [f.data.buffer]); }
+  picture(f) { this.worker.postMessage({ type: "picture", w: f.w, h: f.h, at: f.at, again: f.again, buffer: f.data.buffer }, [f.data.buffer]); }
+  again(at) { this.worker.postMessage({ type: "again", at }); }
 
   // finishes the file; resolves when it is on the disk
   end() {

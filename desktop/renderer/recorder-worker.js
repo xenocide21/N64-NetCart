@@ -26,6 +26,8 @@ let emulator = null, rate = 44100, aspect = 4 / 3, name = "game", game = "", dir
 let video = null, audio = null, canvas = null, ctx = null, size = null, videoInfo = null, audioInfo = null, opening = null;
 let ring = { pictures: [], sound: [] };              // encoded, oldest first: { data, at, key, duration }
 let take = null;                                     // the recording under way
+const DIRECT = process.env.NETCART_RECORD === "direct";    // a test: no canvas in between
+let drawn = false, last = null;                      // there is a picture to show again
 let settled = Infinity;                              // a file ends here
 let lastKey = -Infinity, soundAt = null, left = 0, seen = 0;
 let chain = Promise.resolve();                       // one order after the other
@@ -33,6 +35,7 @@ let chain = Promise.resolve();                       // one order after the othe
 self.onmessage = (e) => {
   const m = e.data;
   if (m.type === "picture") picture(m);
+  else if (m.type === "again") again(m.at);
   else if (m.type === "start") {
     ({ rate, aspect, name, game, dir, keep } = m); emulator = m.port;
     emulator.onmessage = (ev) => (ev.data.frame ? frame(ev.data.frame) : sound(ev.data));
@@ -111,7 +114,8 @@ const bytes = (b) => (ArrayBuffer.isView(b) ? new Uint8Array(b.buffer.slice(b.by
 function close() {
   if (emulator) emulator.postMessage({ on: false });
   const v = video, a = audio;
-  video = audio = canvas = ctx = null; ring = { pictures: [], sound: [] };
+  if (last) last.close();
+  video = audio = canvas = ctx = last = null; drawn = false; ring = { pictures: [], sound: [] };
   for (const x of [v, a]) try { if (x && x.state !== "closed") x.close(); } catch (e) {}
 }
 
@@ -120,10 +124,20 @@ function picture(m) {
   try {
     if (video && room()) {
       const f = new VideoFrame(m.buffer, { format: "RGBX", codedWidth: m.w, codedHeight: m.h, timestamp: m.at });
-      try { encode(f, m.at); } finally { f.close(); }
+      if (DIRECT) { if (last) last.close(); last = f; encoded(f, m.at); }
+      else try { encode(f, m.at); } finally { f.close(); }
     }
   } catch (e) { fail(e); }
   emulator.postMessage({ back: m.buffer }, [m.buffer]);       // the emulator uses its memory again
+  if (m.again) m.again.forEach(again);
+}
+// the same picture for another field: what was drawn last is still there
+function again(at) {
+  try {
+    if (!video || !drawn || !room()) return;
+    const f = new VideoFrame(DIRECT ? last : canvas, { timestamp: at, alpha: "discard" });
+    try { encoded(f, at); } finally { f.close(); }
+  } catch (e) { fail(e); }
 }
 // a game on the hardware renderer (GLideN64)
 function frame(f) { try { if (video && room()) encode(f, f.timestamp); } catch (e) { fail(e); } finally { f.close(); } }
@@ -136,9 +150,13 @@ function room() {
 function encode(f, at) {
   ctx.drawImage(f, 0, 0, size.width, size.height);            // the N64's pixels are not square: here they become so
   const out = new VideoFrame(canvas, { timestamp: at, alpha: "discard" });
+  try { encoded(out, at); } finally { out.close(); }
+}
+function encoded(f, at) {
+  drawn = true;
   const keyFrame = at / 1e6 - lastKey >= KEY_EVERY - 0.005;
   if (keyFrame) lastKey = at / 1e6;
-  try { video.encode(out, { keyFrame }); } finally { out.close(); }
+  video.encode(f, { keyFrame });
 }
 
 function sound({ samples, at }) {

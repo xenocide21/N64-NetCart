@@ -299,6 +299,8 @@ function onWorker(m) {
   case "rumble": if (!paused || session.mode !== "offline") rumble.play(m); break;
   case "rumble-stop": rumble.stop(); break;
   case "frame": pictureBack(); frame = m; session.gotFrame = true; break;
+  // the last picture stays; the recorder shows it for longer (after it has got it)
+  case "again": if (recorder.on && recorder.worker) { if (frame) (frame.again = frame.again || []).push(m.at); else recorder.again(m.at); } break;
   case "renderer":
     // the hardware renderer draws on #gl-screen itself
     session.hw = m.hw; if (m.hw) session.gotFrame = true;
